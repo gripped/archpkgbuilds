@@ -1,0 +1,65 @@
+# Maintainer: Jakub Klinkovský <lahwaacz at archlinux dot org>
+
+_name=scooby
+pkgname=python-$_name
+pkgver=0.12.1
+pkgrel=1
+pkgdesc="Great Dane turned Python environment detective"
+arch=(any)
+url=https://github.com/banesullivan/scooby
+license=(MIT)
+depends=(
+  python
+  python-psutil
+)
+makedepends=(
+  python-build
+  python-installer
+  python-setuptools
+  python-setuptools-scm
+)
+checkdepends=(
+  python-pytest
+  python-pytest-console-scripts
+  python-beautifulsoup4
+  python-numpy
+  python-pyvips
+  python-scipy
+  time
+)
+source=($url/archive/v$pkgver/$_name-$pkgver.tar.gz)
+b2sums=('325636c7eb66c959ed9ccabd6961fca42714920fbe5adf731c0290dff0744bb64f6d850ce1e46d387fb27139d3307415d742e712b50629cdcafd45c4c2414b8b')
+
+build() {
+  cd $_name-$pkgver
+  SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SCOOBY=$pkgver \
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  local pytest_options=(
+    -vv
+    # override addopts as they invoke coverage testing
+    --override-ini="addopts="
+    # skip tests that require the no-version dummy package
+    --deselect tests/test_scooby.py::test_get_version
+    --deselect tests/test_scooby.py::test_tracking
+    # skip because upstream expects ImportError because libvips is missing on their CI
+    --deselect tests/test_scooby.py::test_import_os_error
+  )
+
+  cd $_name-$pkgver
+  python -m venv --system-site-packages test-env
+  test-env/bin/python -m installer dist/*.whl
+  # the tests use Python subprocess module to execute scooby, so we must actually activate the venv
+  (
+    source test-env/bin/activate
+    python -m pytest "${pytest_options[@]}" tests
+  )
+}
+
+package() {
+  cd $_name-$pkgver
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -vDm 644 LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+}
