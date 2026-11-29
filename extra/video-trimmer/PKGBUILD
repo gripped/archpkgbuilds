@@ -2,7 +2,7 @@
 
 pkgname=video-trimmer
 pkgver=26.03.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Cut out a fragment of a video quickly'
 arch=(x86_64)
 url='https://apps.gnome.org/VideoTrimmer/'
@@ -33,14 +33,24 @@ optdepends=(
   'gst-plugins-bad: Extra media codecs'
   'gst-plugins-ugly: Extra media codecs'
 )
-source=("git+https://gitlab.gnome.org/YaLTeR/video-trimmer.git#tag=v$pkgver")
-b2sums=(fbfccb1edd5202ef249e79809cc6bc5badc336a293f960a6468c10019d73061b66dfeb9d2ecb97092286aacaef5daeec8220d89de8ef1c17dab175435f7f3ffb)
+source=(
+  "git+https://gitlab.gnome.org/YaLTeR/video-trimmer.git#tag=v$pkgver"
+  video-trimmer-dbus-activatable.patch
+)
+b2sums=(
+  fbfccb1edd5202ef249e79809cc6bc5badc336a293f960a6468c10019d73061b66dfeb9d2ecb97092286aacaef5daeec8220d89de8ef1c17dab175435f7f3ffb
+  178441d3fef83c23ed8435618338e32706996c3db0c62195646f977d876dd562c23d5b24f32c9a6e06266855f88851af8e5d9c7951f37f9052a72efe630189ac
+)
 
 prepare() {
   cd $pkgname
 
   CARGO_HOME="$srcdir/build/cargo-home" \
     cargo fetch --locked --target "$(rustc --print host-tuple)"
+
+  # Add D-Bus activation support
+  # https://gitlab.gnome.org/YaLTeR/video-trimmer/-/merge_requests/35
+  git apply -3 ../video-trimmer-dbus-activatable.patch
 }
 
 build() {
