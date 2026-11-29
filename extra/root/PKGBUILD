@@ -8,7 +8,7 @@
 pkgbase=root
 pkgname=(root root-cuda)
 pkgver=6.42.00
-pkgrel=1
+pkgrel=2
 pkgdesc='C++ data analysis framework and interpreter from CERN'
 arch=(x86_64)
 url='https://root.cern'
@@ -98,21 +98,10 @@ optdepends=(
   'xrootd>5: Support remote file server and client'
   'z3: Support the Z3 theorem prover'
 )
-# cppyy and ROOT have a weird relationship: Cling is developed as part of ROOT without
-# separate releases, so it is basically forked and patched in the cppyy-backend project.
-# On the other hand, ROOT has PyROOT which uses cppyy, so it forks it back to build it
-# against the ROOT-provided Cling. There are also some licensing reasons...
-# See details: https://github.com/wlav/cppyy-backend/issues/33#issuecomment-2598877502
-provides=(
-  python-cppyy
-  python-cppyy-backend
-  python-cpycppyy
-)
-conflicts=(
-  python-cppyy
-  python-cppyy-backend
-  python-cpycppyy
-)
+# ROOT 6.42 ships cppjit and installs a `cppyy` compatibility alias that forwards to it.
+# It no longer ships cppyy-backend/cpycppyy, so only provide/conflict with python-cppyy.
+provides=(python-cppyy)
+conflicts=(python-cppyy)
 source=(
   "https://root.cern.ch/download/root_v${pkgver}.source.tar.gz"
   ROOFIT_LICENSE
@@ -205,7 +194,7 @@ _package() {
   local _pyver=$(get_pyver)
   local _pydir="${pkgdir}/usr/lib/python${_pyver}/site-packages"
   install -d "${_pydir}"
-  find "${pkgdir}/usr/lib/root" -maxdepth 1 -mindepth 1 \( -iname '*py*' -or -name '*Js*' -or -name 'ROOT' -or -name 'DistRDF' \) \
+  find "${pkgdir}/usr/lib/root" -maxdepth 1 -mindepth 1 \( -iname '*py*' -or -name 'cppjit' -or -name '*Js*' -or -name 'ROOT' -or -name 'DistRDF' \) \
        ! \( -name '*EGPythia8*' -or -iname '*.rootmap' -or -iname '*.pcm' \) -print0 | while read -rd $'\0' _lib; do
     _base=$(basename "${_lib}")
     ln -sf "/usr/lib/root/${_base}" "${pkgdir}/usr/lib/python${_pyver}/site-packages/${_base}"
