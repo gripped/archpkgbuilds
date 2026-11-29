@@ -1,0 +1,102 @@
+From 38ed9500c8e3c1aea9efc2ba3a53a59f9595c4d5 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Fri, 27 Nov 2026 18:46:29 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and mark the desktop entry as D-Bus
+activatable.
+
+Move window creation from startup() to activate() so that the
+window is only created when the application is activated.
+---
+ data/meson.build                     | 10 ++++++++++
+ data/org.gnome.Solanum.desktop.in.in |  1 +
+ data/org.gnome.Solanum.service.in    |  3 +++
+ src/app.rs                           | 23 +++++++++++++++--------
+ 4 files changed, 29 insertions(+), 8 deletions(-)
+ create mode 100644 data/org.gnome.Solanum.service.in
+
+diff --git a/data/meson.build b/data/meson.build
+index 2626177..4b2e4ea 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -74,4 +74,14 @@ resources = gnome.compile_resources(
+   install_dir: solanum_pkgdatadir,
+ )
+ 
++service_conf = configuration_data()
++service_conf.set('APP_ID', app_id)
++service_conf.set('BINDIR', solanum_bindir)
++configure_file(
++  input: 'org.gnome.Solanum.service.in',
++  output: 'org.gnome.Solanum.service',
++  configuration: service_conf,
++  install_dir: solanum_datadir / 'dbus-1' / 'services'
++)
++
+ subdir('icons')
+diff --git a/data/org.gnome.Solanum.desktop.in.in b/data/org.gnome.Solanum.desktop.in.in
+index 4548c2c..061bc19 100644
+--- a/data/org.gnome.Solanum.desktop.in.in
++++ b/data/org.gnome.Solanum.desktop.in.in
+@@ -6,6 +6,7 @@ Icon=@APP_ID@
+ Terminal=false
+ Type=Application
+ Categories=GTK;GNOME;Utility;
++DBusActivatable=true
+ StartupNotify=true
+ # Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
+ Keywords=Pomodoro;Timer;Productivity;
+diff --git a/data/org.gnome.Solanum.service.in b/data/org.gnome.Solanum.service.in
+new file mode 100644
+index 0000000..dcf667e
+--- /dev/null
++++ b/data/org.gnome.Solanum.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@APP_ID@
++Exec=@BINDIR@/solanum --gapplication-service
+diff --git a/src/app.rs b/src/app.rs
+index 0b74e6e..29a3e7e 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -64,7 +64,21 @@ mod imp {
+     impl ApplicationImpl for SolanumApplication {
+         fn activate(&self) {
+             let application = self.obj();
+-            let window = application.get_main_window();
++
++            let window = if let Some(window) = self.window.get().and_then(WeakRef::upgrade) {
++                window
++            } else {
++                let window = SolanumWindow::new(&*application);
++                window.set_title(Some(&i18n("Solanum")));
++                window.set_icon_name(Some(config::APP_ID));
++
++                self.window
++                    .set(window.downgrade())
++                    .expect("Failed to init application window");
++
++                window
++            };
++
+             window.present();
+         }
+ 
+@@ -74,13 +88,6 @@ mod imp {
+ 
+             let application = self.obj();
+ 
+-            let window = SolanumWindow::new(&*application);
+-            window.set_title(Some(&i18n("Solanum")));
+-            window.set_icon_name(Some(config::APP_ID));
+-            self.window
+-                .set(window.downgrade())
+-                .expect("Failed to init application window");
+-
+             application.setup_actions();
+             application.setup_accels();
+         }
+-- 
+GitLab
+
