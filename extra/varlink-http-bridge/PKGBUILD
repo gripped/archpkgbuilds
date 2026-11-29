@@ -1,0 +1,41 @@
+# Maintainer: Jelle van der Waa <jelle@archlinux.org>
+
+pkgname=varlink-http-bridge
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='HTTP bridge to make local varlink services available remotely'
+url='https://github.com/systemd/varlink-http-bridge'
+license=('LGPL-2.1-or-later')
+makedepends=('cargo' 'openssl' 'just' 'git')
+checkdepends=('openssh')
+depends=('glibc')
+arch=('x86_64')
+source=(git+https://github.com/systemd/varlink-http-bridge.git#tag=v${pkgver})
+sha256sums=('dbcc715e6c0bffacc79443138b2f1525a7e65d69c596614b529e94507032e58c')
+
+prepare() {
+    cd ${pkgname}
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target host-tuple
+
+    sed 's|@bindir@|/usr/bin/|g' data/varlink-httpd.service.in > data/varlink-httpd.service
+}
+
+build() {
+    cd ${pkgname}
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release --all-features
+}
+
+check() {
+    cd ${pkgname}
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --all-features
+}
+
+package() {
+    cd ${pkgname}
+
+    DESTDIR=${pkgdir} just install
+}
