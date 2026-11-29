@@ -1,0 +1,96 @@
+From fa8c9a87c47b118622f0c6da499ca2568a1c751e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Fri, 27 Nov 2026 12:33:03 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and mark the desktop entry as D-Bus
+activatable.
+
+Implement the activate and open application handlers, and enable
+the corresponding application flags to support D-Bus activation
+and opening files through D-Bus.
+---
+ data/meson.build                                | 12 ++++++++++++
+ ...g.gnome.gitlab.YaLTeR.Identity.desktop.in.in |  1 +
+ .../org.gnome.gitlab.YaLTeR.Identity.service.in |  3 +++
+ src/application.rs                              | 17 ++++++++++++++++-
+ 4 files changed, 32 insertions(+), 1 deletion(-)
+ create mode 100644 data/org.gnome.gitlab.YaLTeR.Identity.service.in
+
+diff --git a/data/meson.build b/data/meson.build
+index 34f3bfe..750f7b6 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -67,3 +67,15 @@ if glib_compile_schemas.found()
+     ],
+   )
+ endif
++
++# D-Bus service
++service_conf = configuration_data()
++service_conf.set('app-id', application_id)
++service_conf.set('bindir', bindir)
++
++configure_file(
++  input: '@0@.service.in'.format(base_id),
++  output: '@0@.service'.format(application_id),
++  configuration: service_conf,
++  install_dir: datadir / 'dbus-1' / 'services'
++)
+diff --git a/data/org.gnome.gitlab.YaLTeR.Identity.desktop.in.in b/data/org.gnome.gitlab.YaLTeR.Identity.desktop.in.in
+index 9b3426c..f3167f8 100644
+--- a/data/org.gnome.gitlab.YaLTeR.Identity.desktop.in.in
++++ b/data/org.gnome.gitlab.YaLTeR.Identity.desktop.in.in
+@@ -10,4 +10,5 @@ Keywords=Movie;Film;Clip;Video;Image;Difference;Frame;Quality;Compare;Check;
+ # Translators: Do NOT translate or transliterate this text (this is an icon file name)!
+ Icon=@icon@
+ StartupNotify=true
++DBusActivatable=true
+ MimeType=image/bmp;image/jpeg;image/jpg;image/pjpeg;image/png;image/gif;image/tiff;image/x-bmp;image/x-gray;image/x-icb;image/x-ico;image/x-png;image/x-tga;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-xbitmap;image/x-xpixmap;image/x-pcx;image/svg+xml;image/svg+xml-compressed;image/vnd.wap.wbmp;image/webp;image/x-icns;image/avif;image/heif;image/jxl;video/3gp;video/3gpp;video/3gpp2;video/dv;video/divx;video/fli;video/flv;video/mp2t;video/mp4;video/mp4v-es;video/mpeg;video/mpeg-system;video/msvideo;video/ogg;video/quicktime;video/vivo;video/vnd.divx;video/vnd.mpegurl;video/vnd.rn-realvideo;video/vnd.vivo;video/webm;video/x-anim;video/x-avi;video/x-flc;video/x-fli;video/x-flic;video/x-flv;video/x-m4v;video/x-matroska;video/x-mjpeg;video/x-mpeg;video/x-mpeg2;video/x-ms-asf;video/x-ms-asf-plugin;video/x-ms-asx;video/x-msvideo;video/x-ms-wm;video/x-ms-wmv;video/x-ms-wvx;video/x-nsv;video/x-ogm+ogg;video/x-theora;video/x-theora+ogg;
+diff --git a/data/org.gnome.gitlab.YaLTeR.Identity.service.in b/data/org.gnome.gitlab.YaLTeR.Identity.service.in
+new file mode 100644
+index 0000000..a9be9ca
+--- /dev/null
++++ b/data/org.gnome.gitlab.YaLTeR.Identity.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@app-id@
++Exec=@bindir@/identity --gapplication-service
+diff --git a/src/application.rs b/src/application.rs
+index cd4d1dc..a32be1f 100644
+--- a/src/application.rs
++++ b/src/application.rs
+@@ -184,6 +184,18 @@ mod imp {
+                 );
+             }
+         }
++
++        fn activate(&self) {
++            self.obj().open_new_window();
++        }
++
++        fn open(&self, files: &[gio::File], _hint: &str) {
++            let window = self.obj().create_new_window();
++
++            for file in files {
++                window.open_file(file);
++            }
++        }
+     }
+ 
+     impl GtkApplicationImpl for Application {}
+@@ -207,7 +219,10 @@ impl Application {
+     pub fn new() -> Self {
+         glib::Object::builder()
+             .property("application-id", config::APP_ID)
+-            .property("flags", gio::ApplicationFlags::HANDLES_COMMAND_LINE)
++            .property(
++                "flags",
++                gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::HANDLES_OPEN,
++            )
+             .property("resource-base-path", "/org/gnome/gitlab/YaLTeR/Identity")
+             .build()
+     }
+-- 
+GitLab
+
