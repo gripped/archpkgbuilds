@@ -1,7 +1,7 @@
 # Maintainer: Jonathan Grotelüschen <tippfehlr@archlinux.org>
 
 pkgname=sable
-pkgver=26.11.4
+pkgver=26.11.5
 pkgrel=1
 pkgdesc="A matrix client with quality-of-life features, cosmetics, utilities and sheer usability"
 arch=('x86_64')
@@ -10,7 +10,7 @@ license=('AGPL-3.0-or-later')
 _electron=electron44
 depends=(
 	"$_electron" 'glibc' 'hicolor-icon-theme' 'libgcc' 'libpipewire'
-	'libpulse' 'sqlite' 'bash'
+	'libpulse' 'sqlite' 'sqlcipher' 'bash'
 )
 makedepends=(
 	'binaryen' 'clang' 'cmake' 'git' 'lld' 'llvm' 'nodejs' 'pnpm' 'rust'
@@ -20,23 +20,14 @@ options=('!lto')
 source=(
 	"$pkgname::git+https://git.sable.moe/SableClient/sable-next#tag=v$pkgver"
 	"$pkgname.sh"
-	"use-wasm-bindgen-0.2.128.patch"
-	"use-system-sqlite.patch"
 )
-sha256sums=('12b1e0d1a654bb19babb252d9df2514bbe8e04a3f31f7de7c19837876b2b8ea4'
-            '958a1d2f77605360f915fabd390feec37507f2f4e3486b047774740ef99ade56'
-            '617cfa64318c22dc0729be7653de09dd8790f854c46de679d00651ccad34f9d7'
-            '7e3ee614642b2e823fe71e8d480b6e99365eb2194317c2fe5bfe3412587196d6')
+sha256sums=('bdf67cffcbcbf904ae4c4c67b27167b314d087df68505c417c8db6482aa8be73'
+            '958a1d2f77605360f915fabd390feec37507f2f4e3486b047774740ef99ade56')
 
 prepare() {
 	sed -i "s/@ELECTRON@/$_electron/" $pkgname.sh
 
 	cd $pkgname
-
-	# The wasm-bindgen version in Cargo.lock must match the package version
-	patch -Np1 -i ../use-wasm-bindgen-0.2.128.patch
-
-	patch -Np1 -i ../use-system-sqlite.patch
 
 	export ELECTRON_SKIP_BINARY_DOWNLOAD=1
 	pnpm install --frozen-lockfile
@@ -51,6 +42,8 @@ build() {
 	export SABLE_FOSS=1
 	export SABLE_BUILD_FLAVOR=stable
 	export VITE_APP_VERSION=$pkgver
+	export OPENSSL_NO_VENDOR=1
+	export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
 
 	# Remove x86-only flags for wasm build
 	local x86_only='@(-march=|-mtune=|-fcf-protection)*([^ ])'
