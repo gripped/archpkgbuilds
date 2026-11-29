@@ -5,7 +5,7 @@ _pkgbase='intel-oneapi-compiler-dpcpp'
 _pkgname="${_pkgbase}-cpp"
 pkgbase="${_pkgname}-runtime"
 pkgname=("${_pkgname}-runtime" "${_pkgname}-runtime-libs")
-pkgver=2026.2.0_863
+pkgver=2026.2.1_990
 _pkgver=$(echo $pkgver | sed 's/_/-/')
 _majmin=$(echo $pkgver | cut -d. -f1,2)
 pkgrel=1
@@ -17,12 +17,14 @@ source=("https://apt.repos.intel.com/oneapi/pool/main/${pkgname}-${_majmin}-${_p
         "https://apt.repos.intel.com/oneapi/pool/main/${_pkgname}-common-${_majmin}-${_pkgver}_all.deb"
         "https://apt.repos.intel.com/oneapi/pool/main/${_pkgbase}-eclipse-cfg-${_majmin}-${_pkgver}_all.deb"
         "https://apt.repos.intel.com/oneapi/pool/main/intel-oneapi-compiler-cpp-eclipse-cfg-${_majmin}-${_pkgver}_all.deb"
-        "https://apt.repos.intel.com/oneapi/pool/main/intel-oneapi-icc-eclipse-plugin-cpp-${_majmin}-${_pkgver}_all.deb")
-b2sums=('221b0a79fd9b3b7c126c05e933eb722a5439c1db15d2d811ea2bdfd597596f7eff57f9ff53f627bd9a64ad71bef0beab27f5d5d5be0567e8c87b4df256640578'
-        'a75b6ec5dea89a74e42a8f1f5054a3500d630b3b14f6d2985334b43cd22b18a0056013e24c71e57689f50982e312489293935e5833b00d08b3e04029383bb88e'
-        'a55238bb8c8bbc7bd1059b516a512ca8da088ea358ab0eb7843f2666d211d8339c3d773a3ed880a76202c735800a43431717063e28942334a9a263def1199058'
-        'd715cba4e375f09e7ffbfd127fbe2e9d2bea690ad91412cb05ca5b52fca048979096bab82a89bbe6141fbd512270bf516072bf7ea0cda121c1124cfe96b81d01'
-        'cbf140c62ab657826ffce3120c71e255f3296ce2aec1b135f8fd9c5d865a3c120fdb45b111d434c06c71ad835e2676d5585bac6951904c68544b4da85b0aa80b')
+        "https://apt.repos.intel.com/oneapi/pool/main/intel-oneapi-icc-eclipse-plugin-cpp-${_majmin}-${_pkgver}_all.deb"
+        "sycl-ipc-put-gcc16.patch::https://github.com/intel/llvm/commit/1e92a880fb2d85dfcd0046443cb938ccf4280049.patch")
+b2sums=('4076e7807d690544d095b286a82ae197eadba4372889454ca46b07df4d184ea77b71226c3cd8b2e283da48f5b041876a09499881cfe667927e25f44c21b6a4b5'
+        '018750b344a56a2af386175a27d3557e4f696a63fd2ac937dba3523871372816abd0c3f3e5802b0c08188aece711b732e514c36da99bc7ccf55a19d7f69881cc'
+        '11c4c38c8dd9ce9cdb50a2b71cc9409c7e42220420cb4b583262022ace2f63696d0c31a770493f9f3958c9ee7ef11ab7121c399a809a577fd16039421ba033d9'
+        '7f922baef5c66b3f1a30b16233806d90b44b1bc44494d9d75468e0c1865c6cd2b9a849b3da848ce7143f6db9bc568c6be1eaefdc619d111a54400618447ed8e6'
+        '111821871999695e8dcd5036e4c59878862a4fbf7eddba9789e2c40ab1e16dbaa4709d6471668ddb15e7df9895073c3393b6303fd80b0be7ad9ae2244e0b5ff1'
+        'e9b92e7bbc8219aa69b04a93db9bec07840cb7285bc002bf02d8019a59b4dfa2623ef87e7dc94acbffedbf1efe945043499981f15656ddd7281849fb6238a5d2')
 noextract=(
     "${pkgname}-${_majmin}-${_pkgver}_amd64.deb"
     "${_pkgname}-common-${_majmin}-${_pkgver}_all.deb"
@@ -52,6 +54,10 @@ build() {
     ar x "${srcdir}/intel-oneapi-icc-eclipse-plugin-cpp-${_majmin}-${_pkgver}_all.deb"
     tar xvf data.tar.xz -C "${_pkgbase}-${pkgver}"
     rm data.tar.xz
+
+    # GCC 16 with -std=c++20: ambiguous ipc put() calls in the SYCL headers
+    patch -Np3 -d "${_pkgbase}-${pkgver}/opt/intel/oneapi/compiler/${_majmin}/include" \
+        -i "${srcdir}/sycl-ipc-put-gcc16.patch"
 
     mkdir -p "${_pkgbase}-${pkgver}-libs"
     local _lib_path="/opt/intel/oneapi/compiler/${_majmin}"
