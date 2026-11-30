@@ -1,0 +1,60 @@
+# Maintainer: Jakub Klinkovský <lahwaacz at archlinux dot org>
+
+_name=pyvista
+pkgname=python-$_name
+pkgver=0.49.3
+pkgrel=1
+pkgdesc="3D visualization and mesh analysis for science and engineering"
+arch=(any)
+url=https://github.com/pyvista/pyvista
+license=(MIT)
+depends=(
+  python
+  python-cyclopts
+  python-matplotlib
+  python-numpy
+  python-pillow
+  python-pooch
+  python-pyvista-validation
+  python-scooby
+  python-typing_extensions
+  vtk
+)
+makedepends=(
+  python-build
+  python-installer
+  python-wheel
+  python-setuptools
+)
+checkdepends=(
+  python-pytest
+)
+optdepends=(
+  'python-fsspec: I/O'
+  'python-imageio: I/O'
+)
+source=($url/archive/v$pkgver/$_name-$pkgver.tar.gz)
+b2sums=('51a7f62b7ddcd9e48213303ddc76331141e10544418e1fae432c60a6a416f09f581ae547333bdba094202065f02083efd5a2bbac57e9518b5252bef5054e3dca')
+
+build() {
+  cd $_name-$pkgver
+  python -m build --wheel --no-isolation
+}
+
+# TODO refleak must be packaged to run tests https://github.com/mne-tools/refleak
+#check() {
+#  local pytest_options=(
+#    -vv
+#  )
+#
+#  cd $_name-$pkgver
+#  python -m venv --system-site-packages test-env
+#  test-env/bin/python -m installer dist/*.whl
+#  test-env/bin/python -m pytest "${pytest_options[@]}" tests
+#}
+
+package() {
+  cd $_name-$pkgver
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -vDm 644 LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+}
