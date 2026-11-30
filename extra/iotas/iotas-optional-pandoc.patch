@@ -1,5 +1,58 @@
+From acd2091dfcf4d37312cdfb6655aceccf7c0bbc7a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Sat, 28 Nov 2026 23:26:24 +0100
+Subject: [PATCH] feat: Make pypandoc optional
+
+Make pypandoc an optional dependency, as it is only required
+for ODT and custom export formats.
+
+Show an unavailable indicator and an informational dialog
+for unsupported formats when pypandoc is not installed.
+---
+ .../scalable/status/forbidden-symbolic.svg    |  3 ++
+ data/resources.gresource.xml                  |  1 +
+ data/ui/export_dialog.blp                     |  2 +-
+ iotas/default_note_exporter.py                | 11 +++++-
+ iotas/export_dialog.py                        | 36 ++++++++++++++++---
+ 5 files changed, 47 insertions(+), 6 deletions(-)
+ create mode 100644 data/icons/scalable/status/forbidden-symbolic.svg
+
+diff --git a/data/icons/scalable/status/forbidden-symbolic.svg b/data/icons/scalable/status/forbidden-symbolic.svg
+new file mode 100644
+index 0000000..f6788d6
+--- /dev/null
++++ b/data/icons/scalable/status/forbidden-symbolic.svg
+@@ -0,0 +1,3 @@
++<?xml version="1.0"?>
++<svg xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:gpa="https://www.gtk.org/grappa" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" gpa:rendering="symbolic" width="16" height="16" gpa:version="1" gpa:state="0" gpa:state-names="outline empty"><path id="path0" fill="none" stroke="url(&quot;#gpa:foreground&quot;) rgb(0,0,0)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M 3.05025268 3.05025268 L 12.949748 12.949748 M 1 8 C 1 11.8659945, 4.13400698 15, 8 15 C 11.8659945 15, 15 11.8659945, 15 8 C 15 4.13400698, 11.8659945 1, 8 1 C 4.13400698 1, 1 4.13400698, 1 8 Z" class="transparent-fill foreground-stroke" gpa:stroke="foreground" gpa:fill="none" gpa:states="outline" gpa:stroke-minwidth="25%" gpa:stroke-maxwidth="150%">
++    </path><metadata><rdf:RDF><cc:Work><cc:license rdf:resource="https://creativecommons.org/publicdomain/zero/1.0/"/><dc:subject><rdf:Bag><rdf:li>round ghost busters forbidden action-unavailable dnd drag drop nodrop crossed circle ghost-busters no disabled action-unavailable row-forbidden adw</rdf:li></rdf:Bag></dc:subject><dc:creator><cc:Agent><dc:title>Jakub Steiner</dc:title></cc:Agent></dc:creator></cc:Work></rdf:RDF></metadata></svg>
+diff --git a/data/resources.gresource.xml b/data/resources.gresource.xml
+index dd1fbe9..c588cb6 100644
+--- a/data/resources.gresource.xml
++++ b/data/resources.gresource.xml
+@@ -46,6 +46,7 @@
+     <file preprocess="xml-stripblanks">icons/scalable/status/eye-open-negative-filled-symbolic.svg</file>
+     <file preprocess="xml-stripblanks">icons/scalable/status/folder-download-symbolic.svg</file>
+     <file preprocess="xml-stripblanks">icons/scalable/status/folder-symbolic.svg</file>
++    <file preprocess="xml-stripblanks">icons/scalable/status/forbidden-symbolic.svg</file>
+     <file preprocess="xml-stripblanks">icons/scalable/status/globe-alt-symbolic.svg</file>
+     <file preprocess="xml-stripblanks">icons/scalable/status/grid-symbolic.svg</file>
+     <file preprocess="xml-stripblanks">icons/scalable/status/heading-symbolic.svg</file>
+diff --git a/data/ui/export_dialog.blp b/data/ui/export_dialog.blp
+index f6c07a3..efa5eb1 100644
+--- a/data/ui/export_dialog.blp
++++ b/data/ui/export_dialog.blp
+@@ -179,7 +179,7 @@ template $ExportDialog: Adw.Dialog {
+               end-icon-name: "go-next-symbolic";
+             }
+ 
+-            Adw.ButtonRow {
++            Adw.ButtonRow _odt_row {
+               title: "ODT";
+               end-icon-name: "go-next-symbolic";
+             }
 diff --git a/iotas/default_note_exporter.py b/iotas/default_note_exporter.py
-index 563bf82..ce9a239 100644
+index 9e75efe..b6653db 100644
 --- a/iotas/default_note_exporter.py
 +++ b/iotas/default_note_exporter.py
 @@ -10,7 +10,10 @@ import shutil
@@ -14,44 +67,102 @@ index 563bf82..ce9a239 100644
  
  from iotas.attachment_helpers import (
      AttachmentsCopyOutcome,
-@@ -123,20 +126,27 @@ class DefaultNoteExporter(NoteExporter):
+@@ -123,6 +126,12 @@ class DefaultNoteExporter(NoteExporter):
+         content = get_note_export_content(self.__note, prefix_note_id=True)
          working_dir = os.path.abspath(os.path.join(get_attachments_dir(), os.pardir))
  
++        if pypandoc is None:
++            reason = "Pypandoc is not installed on your system."
++            logging.warning(f"Failed to export {out_format} to {self.__location}: {reason}")
++            self.emit("failed", reason)
++            return
++
          def thread_do():
--            try:
--                pypandoc.convert_text(
--                    content,
--                    out_format,
--                    format="gfm+attributes+implicit_figures",
--                    outputfile=self.__location,
--                    cworkdir=working_dir,
--                )
--            except (RuntimeError, OSError) as e:
--                logging.warning(f"Failed to export {out_format} to {self.__location}: {e}")
--                GLib.idle_add(self.emit, "failed", str(e))
-+            if pypandoc:
-+                try:
-+                    pypandoc.convert_text(
-+                        content,
-+                        out_format,
-+                        format="gfm+attributes+implicit_figures",
-+                        outputfile=self.__location,
-+                        cworkdir=working_dir,
-+                    )
-+                except (RuntimeError, OSError) as e:
-+                    logging.warning(f"Failed to export {out_format} to {self.__location}: {e}")
-+                    GLib.idle_add(self.emit, "failed", str(e))
-+                else:
-+                    logging.info(f"Exported {self.__out_format} to {self.__location}")
-+                    GLib.idle_add(self.emit, "finished", self.__location)
-             else:
--                logging.info(f"Exported {self.__out_format} to {self.__location}")
--                GLib.idle_add(self.emit, "finished", self.__location)
-+                logging.warning(
-+                    f"Failed to export {out_format} to {self.__location}: "
-+                    "Pypandoc is not installed on your system."
-+                )
-+                self.emit("failed", "Pypandoc is not installed on your system.")
+             try:
+                 pypandoc.convert_text(
+diff --git a/iotas/export_dialog.py b/iotas/export_dialog.py
+index 687f1bf..bf557f5 100644
+--- a/iotas/export_dialog.py
++++ b/iotas/export_dialog.py
+@@ -53,6 +53,7 @@ class ExportDialog(Adw.Dialog):
+     _failure_label: Gtk.Label = Gtk.Template.Child()
+     _download_failure: Adw.StatusPage = Gtk.Template.Child()
+     _retry_row: Adw.ButtonRow = Gtk.Template.Child()
++    _odt_row: Adw.ButtonRow = Gtk.Template.Child()
  
-         thread = Thread(target=thread_do)
-         thread.daemon = True
+     def __init__(
+         self,
+@@ -77,6 +78,9 @@ class ExportDialog(Adw.Dialog):
+         self.__init_exporter()
+         self.__exporter.set_notes(notes)
+ 
++        if not self.__pypandoc_available:
++            logging.info("Export formats are restricted due to pypandoc not being available")
++
+         controller = Gtk.EventControllerKey.new()
+         controller.connect("key-pressed", self._on_key_pressed)
+         self.add_controller(controller)
+@@ -92,6 +96,24 @@ class ExportDialog(Adw.Dialog):
+     @Gtk.Template.Callback()
+     def _row_activated(self, _listbox: Gtk.ListBox, row: Adw.ButtonRow) -> None:
+         format_id = row.get_title().lower()
++
++        if not self.__pypandoc_available and (
++            format_id == "odt" or format_id in self.__custom_formats
++        ):
++            # Translators: Message explaining why an export format is unavailable.
++            dialog = Adw.AlertDialog.new(
++                _("Pypandoc is required"),
++                _(
++                    "To export to this format please follow your distribution instructions "
++                    "to install pypandoc"
++                ),
++            )
++            # Translators: Button
++            dialog.add_response("close", _("Close"))
++            dialog.set_close_response("close")
++            dialog.present(self)
++            return
++
+         if format_id in self.__custom_formats:
+             self.__exporter.file_extension = self.__custom_formats[format_id]["extension"]
+             self.__exporter.out_format = self.__custom_formats[format_id]["format"]
+@@ -334,7 +356,7 @@ class ExportDialog(Adw.Dialog):
+     def __init_exporter(self) -> None:
+         # More lazyloading to quicken startup
+         from iotas.batch_exporter import BatchExporter
+-        from iotas.default_note_exporter import DefaultNoteExporter
++        from iotas.default_note_exporter import DefaultNoteExporter, pypandoc
+ 
+         self.__pdf_exporter = WebKitPdfExporter(
+             self.__webkit_init(), self.__config_manager.markdown_keep_webkit_process
+@@ -360,17 +382,23 @@ class ExportDialog(Adw.Dialog):
+         self.__exporter.connect("batch-finished", self.__on_batch_finished)
+ 
+         self.__exporter.supporting_tex = self.__config_manager.markdown_tex_support
++        self.__pypandoc_available = pypandoc is not None
+ 
+     def __load_extra_formats(self) -> None:
+         raw_formats = self.__config_manager.extra_export_formats
+-        formats = parse_export_formats(raw_formats)
+-        if not formats:
+-            return
++        formats = parse_export_formats(raw_formats) or {}
++        # The rows are identified by their displayed file extension, not the Pandoc format.
++        self.__custom_formats = {format["extension"].lower(): format for format in formats.values()}
++
++        if not self.__pypandoc_available:
++            self._odt_row.set_start_icon_name("forbidden-symbolic")
+ 
+         for format in formats.values():
+             button = Adw.ButtonRow()
+             button.set_title(format["extension"].upper())
+             button.set_end_icon_name("go-next-symbolic")
++            if not self.__pypandoc_available:
++                button.set_start_icon_name("forbidden-symbolic")
+             self._format_listbox.append(button)
+ 
+     def __save_last_export_directory(self) -> None:
+-- 
+GitLab
+
