@@ -1,4 +1,4 @@
-From 98fdbef4ff865f5eea3407f95f41924896bda859 Mon Sep 17 00:00:00 2001
+From 2a297a032f151e829915b10767a853f87c88a33e Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
 Date: Wed, 2 Apr 2025 11:26:35 +0200
 Subject: [PATCH] document: Simplify temporary file handling
@@ -7,29 +7,31 @@ Instead of spawning subprocess, use GIO for the copy operation, and use a
 unique file name for the temporary file. Also, delete the temporary file
 when the document is closed.
 ---
- src/Document.vala | 39 ++++++++++++++++++++-------------------
- 1 file changed, 20 insertions(+), 19 deletions(-)
+ src/Document.vala | 47 ++++++++++++++++++++++++++++-------------------
+ 1 file changed, 28 insertions(+), 19 deletions(-)
 
 diff --git a/src/Document.vala b/src/Document.vala
-index 6a8199b..1d72e38 100644
+index 6a8199b..f1c54c5 100644
 --- a/src/Document.vala
 +++ b/src/Document.vala
-@@ -187,6 +187,14 @@ public class PaperClip.Document : Object {
+@@ -187,6 +187,16 @@ public class PaperClip.Document : Object {
          }
      }
  
 +    ~Document () {
-+        try {
-+            cached_file.delete ();
-+        } catch (Error e) {
-+            warning (e.message);
++        if (cached_file != null) {
++            try {
++                cached_file.delete ();
++            } catch (Error e) {
++                warning (e.message);
++            }
 +        }
-+     }
++    }
 +
      // This function is intended to be run from a background thread
      private bool load_xmp () throws Error {
          bool success = false;
-@@ -466,29 +474,22 @@ public class PaperClip.Document : Object {
+@@ -466,29 +476,28 @@ public class PaperClip.Document : Object {
      }
  
      private async File create_copy_from_original () throws Error {
@@ -42,28 +44,34 @@ index 6a8199b..1d72e38 100644
 -        if (res < 0) {
 -            throw new IOError.FAILED (@"Could not create $destination_path");
 -        }
--
++        GLib.FileIOStream stream;
++        var tmp_file = yield GLib.File.new_tmp_async (
++            "pdf-metadata-editor-XXXXXX.pdf",
++            Priority.DEFAULT,
++            null,
++            out stream
++        );
+ 
 -        string destination_file = Path.build_filename (destination_path,
 -                                                       "%s".printf (original_file.get_basename ()));
-+        GLib.File tmp_file;
-+        GLib.FileIOStream stream;
++        try {
++            yield stream.close_async (Priority.DEFAULT, null);
++            yield original_file.copy_async (tmp_file, FileCopyFlags.OVERWRITE);
++        } catch (Error e) {
++            try {
++                yield tmp_file.delete_async (Priority.DEFAULT, null);
++            } catch (Error delete_error) {
++                warning (delete_error.message);
++            }
  
 -        Subprocess copy_process = launcher.spawn("cp", original_file.get_path(), destination_path);
 -        bool success = yield copy_process.wait_async ();
 -        if (!success) {
 -            critical ("Processed failed");
-+        try {
-+            tmp_file = GLib.File.new_tmp ("pdf-metadata-editor-XXXXXX.pdf", out stream);
-+        } catch (Error e) {
-+            throw new IOError.FAILED (@"Failed to create temporary file: %s", e.message);
++            throw e;
          }
  
-+        try {
-+           yield original_file.copy_async (tmp_file, FileCopyFlags.OVERWRITE);
-+        } catch (Error e) {
-+            throw new IOError.FAILED (@"Failed to copy file to temporary location: %s", e.message);
-+        }
- 
+-
 -        var copy_file = File.new_for_path (destination_file);
 -
 -        return copy_file;
