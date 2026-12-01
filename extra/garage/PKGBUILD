@@ -2,7 +2,8 @@
 
 pkgname=garage
 pkgver=2.6.0
-pkgrel=1
+_webadmin_ver=0.2.3
+pkgrel=2
 pkgdesc='A S3-compatible distributed object storage service tailored for self-hosting'
 arch=(x86_64)
 url='https://garagehq.deuxfleurs.fr/'
@@ -15,22 +16,25 @@ depends=(
   lmdb
   zstd
 )
-makedepends=(git rust)
+makedepends=(git rust nodejs npm)
 options=(!lto)
 backup=(etc/garage.toml)
 source=(
   "$pkgname::git+https://git.deuxfleurs.fr/Deuxfleurs/garage#tag=v$pkgver"
+  "garage-webadmin::git+https://git.deuxfleurs.fr/Deuxfleurs/garage-webadmin#tag=v${_webadmin_ver}"
   systemd.service
   sysusers.conf
   tmpfiles.conf
   config.toml
 )
 sha512sums=('f8568e474a7a1b1481648b78ab9900d941f655e238c9f03e56f0ac9c712c597b984815c744fcce2363683e830901bbdb6bdec4ad4a4ef128d4814b6c592a5704'
+            '2c34608b8dc2a53aff1117898703fb2ee466402777e5fe8affdfc7447d2bee109d46e575e4b6aa6368fa3b86b81b5e4df599f6a0b79ff11722af57eb554d9d61'
             '025787397df86bceeed9aff556bc347a7d7a87715eb7dac8e89edd37945edf7fce807cb5adade85fb2f3a35d3ea78565d5a122fb978fbe48f3036e3876063c3a'
             '26b7de667e7f51e7cbe231f6cca08e4360ae9182e36e70223bf9d5882a29248daed0a3c8397bc4528b7be1ea0b3ae78d6216faa7c817d9f53e9d920eb78730ae'
             'e8640cd3d565362468fb01008ca02d0e8477e4575ea74b86bf521517ef318daad06fde1fed3287ebfbf64c01989e8bb5ebac0a09c02f01abe79fb08a509a40d1'
             '66262f93a174efb5716b94bac2f76600502f4e4f22fc87e025b53d568a7c9488700e6d40d31514effcacda9951c927c4cb055fa4fdec8368433fc773e937a33a')
 b2sums=('268ca119805a3a32f77b488e046ab2f506b2d728f5cb1b1c39673f4633b20efa375288db3d4bf23f7d06a8f7d589db768ee527453457323837d1fd14c106b8be'
+        '71bd88b249ffa771986b1b2a1997c7291eec090cb25f686a90e1e777800a46f50d108d49e80d6df09af861367fae400cbc788e385ead31378ab347a02f676474'
         'f15192cb21937d7adf3979f0c30a04913fa688990a8f4d14900571d1279f6d08af57f899d4388eb032b94f1410721ec4752c6666a3c9db1dce7a3dff4683c11f'
         '6a1a01ef5cd3aac6d7ad02a3300e21cb7b89c83249e774bbe53173bab8d365ec42c2aa4a5a59a5ee2f744feeff53bf532085691db666d76f3f501efa9bb43f58'
         'f008d23ab7e2d976cc70d4be5a91debfec623170d57be1dd6794ee0d93f8b96edb847b2be3abcfe8eb00b62607ab4bd36328216ab171c64ad996f8ada74cdf6b'
@@ -44,13 +48,19 @@ prepare() {
 }
 
 build() {
+  pushd garage-webadmin
+  npm install
+  npm run build:integrated
+  export GARAGE_WEBADMIN_DIST=$(pwd)/dist
+  popd
+
   cd "$pkgname"
 
   local _cargo_options=(
     --frozen
     --release
     --no-default-features
-    --features 'system-libs,metrics,lmdb,sqlite,k2v'
+    --features 'system-libs,metrics,lmdb,sqlite,k2v,journald,syslog,telemetry-otlp,webadmin'
   )
 
   cargo build "${_cargo_options[@]}"
