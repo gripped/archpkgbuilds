@@ -1,16 +1,16 @@
 # Maintainer: Robin Candau <antiz@archlinux.org>
 
 pkgname=lungo
-pkgver=1.0.10
+pkgver=1.0.12
 pkgrel=1
 pkgdesc="A simple systray applet to prevent the system from going idle or suspending on demand"
 url="https://github.com/Antiz96/lungo"
 arch=('x86_64')
 license=('GPL-3.0-or-later')
 depends=('glibc' 'libgcc' 'systemd' 'hicolor-icon-theme')
-makedepends=('cargo' 'scdoc' 'git')
+makedepends=('cargo' 'git')
 source=("git+${url}.git#tag=v${pkgver}?signed")
-sha256sums=('25e51e607b1047ca17b185ee4099f83db8021162fec3d08e8cc37a3e4d042bb0')
+sha256sums=('76136f68426c88f6a2dc02002870e35138cb0fe5def1d7f9d944f999b8af0734')
 validpgpkeys=(A67CCEEBF9613C17FDE96E4ED33FAA16B937F3B2) # Robin Candau <robincandau@mailbox.org>
 
 prepare() {
@@ -22,7 +22,10 @@ build() {
 	cd "${pkgname}"
 	cargo build --frozen --release --all-features
 
-	scdoc < "doc/man/${pkgname}.1.scd" > "doc/man/${pkgname}.1"
+	"./target/release/${pkgname}" completion bash > "${pkgname}.bash"
+	"./target/release/${pkgname}" completion zsh > "${pkgname}.zsh"
+	"./target/release/${pkgname}" completion fish > "${pkgname}.fish"
+	"./target/release/${pkgname}" manual > "${pkgname}.1"
 }
 
 check() {
@@ -39,11 +42,11 @@ package() {
 
 	install -Dm 644 "res/desktop/${pkgname}.desktop" "${pkgdir}/etc/xdg/autostart/${pkgname}.desktop"
 
-	install -Dm 644 "res/completions/${pkgname}.bash" "${pkgdir}/usr/share/bash-completion/completions/${pkgname}"
-	install -Dm 644 "res/completions/${pkgname}.zsh" "${pkgdir}/usr/share/zsh/site-functions/_${pkgname}"
-	install -Dm 644 "res/completions/${pkgname}.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/${pkgname}.fish"
+	install -Dm 644 "${pkgname}.bash" "${pkgdir}/usr/share/bash-completion/completions/${pkgname}"
+	install -Dm 644 "${pkgname}.zsh" "${pkgdir}/usr/share/zsh/site-functions/_${pkgname}"
+	install -Dm 644 "${pkgname}.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/${pkgname}.fish"
 
-	install -Dm 644 "doc/man/${pkgname}.1" "${pkgdir}/usr/share/man/man1/${pkgname}.1"
+	install -Dm 644 "${pkgname}.1" "${pkgdir}/usr/share/man/man1/${pkgname}.1"
 
 	install -Dm 644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 	install -Dm 644 THIRD-PARTY-NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-NOTICES.md"
