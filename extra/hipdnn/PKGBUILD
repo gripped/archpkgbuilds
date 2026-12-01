@@ -1,7 +1,7 @@
 # Maintainer: Torsten Keßler <tpkessler at archlinux dot org>
 
 pkgname=hipdnn
-pkgver=10.1
+pkgver=10.2
 pkgrel=1
 pkgdesc='Graph-based deep learning library for AMD GPUs'
 arch=('x86_64')
@@ -25,11 +25,17 @@ makedepends=(
   'spdlog'
 )
 _git='https://github.com/ROCm/rocm-libraries'
-source=("$pkgname-$pkgver.tar.gz::$_git/releases/download/therock-$pkgver/$pkgname.tar.gz")
-sha256sums=('345d893e12da5535bdb5bfe326119b118d34dda533e70f35bc4fa02f65443c26')
+source=("$pkgname-$pkgver.tar.gz::$_git/releases/download/therock-$pkgver/$pkgname.tar.gz"
+        "$pkgname-nlohmann-json-optional.patch")
+sha256sums=('fc8d7879ad30444048734587194be25ff0610fc6e14cf50fd5241d29c4d0011d'
+            'a8109d93bb673dba45b4186a9d1237524d2d6726029b048e22cc5e68a437a62a')
 
 prepare() {
   cd "$pkgname"
+  # nlohmann-json has the std::optional from_json fix,
+  # https://github.com/nlohmann/json/pull/4742
+  patch -Np1 -i "$srcdir/$pkgname-nlohmann-json-optional.patch"
+
   sed -i '/-Werror # Treat all warnings as errors/d' CMakeLists.txt
 
   # The flatbuffers package provides the shared library target only
@@ -65,5 +71,5 @@ build() {
 package() {
   DESTDIR="$pkgdir" cmake --install build
 
-  install -Dm644 "$pkgname/LICENSE.md" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
