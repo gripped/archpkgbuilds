@@ -1,8 +1,8 @@
 # Maintainer: Torsten Keßler <tpkessler at archlinux dot org>
 
 pkgname=hiptensor
-pkgver=10.1
-pkgrel=1
+pkgver=10.2
+pkgrel=2
 pkgdesc='AMD’s C++ library for accelerating tensor primitives'
 arch=('x86_64')
 url='https://rocm.docs.amd.com/projects/hipTensor/en/latest/'
@@ -18,7 +18,7 @@ depends=(
 makedepends=('cmake' 'ninja' 'rocm-llvm' 'rocm-cmake' 'rocm-toolchain')
 _git='https://github.com/ROCm/rocm-libraries'
 source=("$pkgname-$pkgver.tar.gz::$_git/releases/download/therock-$pkgver/$pkgname.tar.gz")
-sha256sums=('d2cc385d76410c5fd8450967fe0310e8e04a773992bb825f1ef40fbc55612349')
+sha256sums=('1934eefbb64c2b56e959e6a09fa933a8698a178bbd4084dfa0b415450d482d88')
 
 build() {
   # -g also emits DWARF for every GPU target. The fat binary then exceeds
@@ -34,8 +34,9 @@ build() {
     -B build
     -D CMAKE_BUILD_TYPE=None
     -D CMAKE_CXX_COMPILER=amdclang++
-    # CK doesn't support all targets
-    -D GPU_TARGETS="gfx908;gfx90a;gfx942;gfx1030;gfx1100;gfx1101;gfx1102;gfx1200;gfx1201"
+    # The targets of library/include/hiptensor/internal/config.hpp that
+    # composable-kernel has. gfx9-generic does not cover gfx908 and gfx90a.
+    -D GPU_TARGETS="$(rocm-supported-gfx -e gfx9-generic,gfx1010,gfx1012,gfx1030,gfx1031,gfx1035,gfx1036,gfx1170,gfx1171,gfx1250);gfx908;gfx90a"
     -D CMAKE_CXX_FLAGS="${CXXFLAGS} -fcf-protection=none"
     -D CMAKE_INSTALL_PREFIX=/opt/rocm
     -D HIPTENSOR_BUILD_TESTS=OFF
