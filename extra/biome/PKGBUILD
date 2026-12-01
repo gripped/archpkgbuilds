@@ -1,7 +1,7 @@
 # Maintainer: Caleb Maclennan <caleb@alerque.com>
 
 pkgname=biome
-pkgver=2.6.8
+pkgver=2.6.9
 pkgrel=1
 pkgdesc='Formatter, linter, and more for Javascript, Typescript, JSON, and CSS'
 arch=(x86_64)
@@ -9,13 +9,15 @@ url=https://biomejs.dev
 _url="https://github.com/biomejs/$pkgname"
 license=(MIT)
 depends=(glibc
+         jemalloc
          libgcc)
-makedepends=(cargo)
+makedepends=(cargo
+             lld)
 replaces=(rome
           "$pkgname-bin")
 _archive="$pkgname--biomejs-biome-$pkgver"
 source=("$_url/archive/@biomejs/biome@$pkgver/$_archive.tar.gz")
-sha256sums=('14e8a90df2b74e24bcee56065fc076c672deacc26b31767983f3df0860abcc1e')
+sha256sums=('eb1dc14f5c3a4c824dbd80d07458a5f891a22b7042379f2d999d867b947a943d')
 
 _srcenv() {
 	cd "$_archive"
@@ -25,7 +27,10 @@ _srcenv() {
 	export CARGO_PROFILE_RELEASE_LTO=thin
 	export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 	export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
-	CFLAGS+=' -fno-lto'
+	CFLAGS+=' -fno-lto -O0'
+	CXXFLAGS+=' -fno-lto -O0'
+	export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+	export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
 }
 
 prepare() {
@@ -53,6 +58,7 @@ check() {
 }
 
 package() {
+	depends+=(libjemalloc.so)
 	cd "$_archive"
 	install -Dm0755 -t "$pkgdir/usr/bin/" "target/release/$pkgname"
 	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE-*
