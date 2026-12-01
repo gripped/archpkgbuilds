@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=libglacierapp
-pkgver=1.2.6
+pkgver=1.2.7
 pkgrel=1
 pkgdesc="Glacier Application library"
 arch=('x86_64')
@@ -10,7 +10,16 @@ license=('LGPL-2.0-or-later')
 depends=('glibc' 'libgcc' 'libstdc++' 'qt6-base' 'qt6-declarative')
 makedepends=('git' 'cmake')
 source=("git+https://github.com/nemomobile-ux/libglacierapp.git#tag=$pkgver")
-sha512sums=('8260e91fe6a391b4e9f98279336da31cbde89941bcb9e039e90b8aa49a20286fcb9f3081d6f8995b66b190e896eadcf36028d982cd1587fd1b375d7b5b5d36b2')
+sha512sums=('a5945b7a04e2a1e8355743a200eff0b1ef8cdcd4c28eed271ac5247c1bd86a19c71a34c2f1f449a82141f0a97ccad53d75df0b05931a280d90e2cc201eaf3bdd')
+
+prepare() {
+  cd "$pkgname"
+
+  # 1.2.7 drops the Qt D-Bus link while single-instance activation still uses it.
+  sed -i '/^find_package(Qt6 /s/Quick REQUIRED/Quick DBus REQUIRED/' CMakeLists.txt
+  sed -i '/^target_link_libraries(${PACKAGE} PUBLIC$/i target_link_libraries(${PACKAGE} PRIVATE Qt6::DBus)' \
+    src/CMakeLists.txt
+}
 
 build(){
   cd $pkgname
