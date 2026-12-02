@@ -1,0 +1,32 @@
+diff --git a/tests/otel_integrations/test_monty.py b/tests/otel_integrations/test_monty.py
+index 4cd478e..206e9d8 100644
+--- a/tests/otel_integrations/test_monty.py
++++ b/tests/otel_integrations/test_monty.py
+@@ -142,7 +142,7 @@ def test_instrument_monty(exporter: TestExporter, logs_exporter: TestLogExporter
+             {
+                 'name': 'run code',
+                 'context': {'trace_id': 1, 'span_id': 5, 'is_remote': False},
+-                'parent': {'trace_id': 1, 'span_id': 3, 'is_remote': False},
++                'parent': {'trace_id': 1, 'span_id': 1, 'is_remote': True},
+                 'message': 'run code',
+             },
+             {
+@@ -161,6 +161,7 @@ def test_instrument_monty(exporter: TestExporter, logs_exporter: TestLogExporter
+     )
+     assert spans[0]['attributes']['code'] == snapshot("print('hello')\n1 + 2")
+     assert spans[0]['attributes']['output'] == snapshot(3)
++    assert spans[0]['attributes']['checkout_span_id'] == format(spans[1]['context']['span_id'], '016x')
+     assert spans[1]['attributes']['script_name'] == snapshot('calculation.py')
+ 
+     [printed] = logs_exporter.exported_logs_as_dicts()
+@@ -267,7 +268,9 @@ async def monty_async_callback_spans(exporter: TestExporter, request: pytest.Fix
+ async def test_instrument_monty_async_callback(monty_async_callback_spans: dict[str, Any]) -> None:
+     spans = monty_async_callback_spans
+     assert spans['session {script_name}']['parent'] == spans['parent']['context']
+-    assert spans['run code']['parent'] == spans['session {script_name}']['context']
++    assert spans['run code']['parent'] == {**spans['parent']['context'], 'is_remote': True}
++    checkout_span_id = spans['session {script_name}']['context']['span_id']
++    assert spans['run code']['attributes']['checkout_span_id'] == format(checkout_span_id, '016x')
+     assert spans['call {function_name}']['parent'] == spans['run code']['context']
+     assert spans['after await']['parent'] == spans['host callback']['context']
+     assert spans['call {function_name}']['attributes']['function_name'] == 'fetch'

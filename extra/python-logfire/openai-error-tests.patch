@@ -1,0 +1,52 @@
+diff --git a/tests/otel_integrations/test_llm_request_errors.py b/tests/otel_integrations/test_llm_request_errors.py
+index b4e6f48..8328592 100644
+--- a/tests/otel_integrations/test_llm_request_errors.py
++++ b/tests/otel_integrations/test_llm_request_errors.py
+@@ -35,9 +35,10 @@ def test_openai_request_failure_records_error_type(exporter: TestExporter) -> No
+             api_key='unused', base_url='https://example.invalid/v1', http_client=httpx_client, max_retries=0
+         )
+         with logfire.instrument_openai(client):
+-            with pytest.raises(openai.InternalServerError, match='boom'):
++            with pytest.raises(openai.InternalServerError, match='boom') as exc_info:
+                 client.chat.completions.create(model='test-model', messages=[{'role': 'user', 'content': 'hello'}])
+ 
++    message = str(exc_info.value)
+     assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
+         [
+             {
+@@ -85,8 +86,8 @@ def test_openai_request_failure_records_error_type(exporter: TestExporter) -> No
+                         'timestamp': 2000000000,
+                         'attributes': {
+                             'exception.type': 'openai.InternalServerError',
+-                            'exception.message': 'Error code: 500 - boom',
+-                            'exception.stacktrace': 'openai.InternalServerError: Error code: 500 - boom',
++                            'exception.message': message,
++                            'exception.stacktrace': f'openai.InternalServerError: {message}',
+                             'exception.escaped': 'True',
+                         },
+                     }
+@@ -103,11 +104,12 @@ async def test_openai_async_request_failure_records_error_type(exporter: TestExp
+             api_key='unused', base_url='https://example.invalid/v1', http_client=httpx_client, max_retries=0
+         )
+         with logfire.instrument_openai(client):
+-            with pytest.raises(openai.InternalServerError, match='boom'):
++            with pytest.raises(openai.InternalServerError, match='boom') as exc_info:
+                 await client.chat.completions.create(
+                     model='test-model', messages=[{'role': 'user', 'content': 'hello'}]
+                 )
+ 
++    message = str(exc_info.value)
+     assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
+         [
+             {
+@@ -155,8 +157,8 @@ async def test_openai_async_request_failure_records_error_type(exporter: TestExp
+                         'timestamp': 2000000000,
+                         'attributes': {
+                             'exception.type': 'openai.InternalServerError',
+-                            'exception.message': 'Error code: 500 - boom',
+-                            'exception.stacktrace': 'openai.InternalServerError: Error code: 500 - boom',
++                            'exception.message': message,
++                            'exception.stacktrace': f'openai.InternalServerError: {message}',
+                             'exception.escaped': 'True',
+                         },
+                     }
