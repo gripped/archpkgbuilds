@@ -3,7 +3,7 @@
 # Contributor: everyx <lunt.luo#gmail.com>
 
 pkgname=sing-box
-pkgver=1.14.6
+pkgver=1.14.7
 # Check the hash in `.github/CRONET_GO_VERSION`, then visit the
 # `go` branch of `SagerNet/cronet-go` to get the commit hash
 _cronet_commit_hash=e265295f7be0bc2209ec36078028667e6b9c217e
@@ -12,18 +12,6 @@ pkgdesc='The universal proxy platform'
 arch=('x86_64')
 url='https://sing-box.sagernet.org/'
 license=("GPL-3.0-or-later" "LicenseRef-${pkgname}-exception")
-source=(
-    "${pkgname}-${pkgver}.tar.gz::https://github.com/SagerNet/sing-box/archive/v${pkgver}.tar.gz"
-    "git+https://github.com/SagerNet/cronet-go.git#commit=${_cronet_commit_hash}"
-    "git+https://github.com/SagerNet/naiveproxy.git#branch=cronet-go"
-    "0001-build-use-the-system-toolchain.patch"
-    "0002-build-unbundle-system-simdutf.patch"
-)
-sha256sums=('46ba93259c6e3301f85a7b492aa9c061157ed215da52f1b7d73b0f4cdf9c809d'
-            'b6d2bf43947a34b22b5e67a622bb3874e52c667bb7cf936f4f05d0a85db58af7'
-            'SKIP'
-            '792d9e91bd36993156676d93b42c6951c9842a6d46b26278e7db2dd35e56d7fa'
-            '45ee3bbaf2eaa31b254015b53501ce653848e64c3571cd75389cc9a1dbef2e9f')
 depends=(
     'glibc'
     'libgcc'
@@ -48,8 +36,20 @@ optdepends=(
     'wpa_supplicant: Wi-Fi SSID/BSSID routing rule support via wpa_supplicant'
     'connman: Wi-Fi SSID/BSSID routing rule support via ConnMan'
 )
-options=('!lto') # Chromium adds its own flags for ThinLTO
 backup=("etc/${pkgname}/config.json")
+options=('!lto') # Chromium adds its own flags for ThinLTO
+source=(
+    "${pkgname}-${pkgver}.tar.gz::https://github.com/SagerNet/sing-box/archive/v${pkgver}.tar.gz"
+    "git+https://github.com/SagerNet/cronet-go.git#commit=${_cronet_commit_hash}"
+    "git+https://github.com/SagerNet/naiveproxy.git#branch=cronet-go"
+    "0001-build-use-the-system-toolchain.patch"
+    "0002-build-unbundle-system-simdutf.patch"
+)
+sha256sums=('f8f226d3facdb90f93e6b1d5a134e5cdb495a201e92a35a5e30386c4eadd12be'
+            'b6d2bf43947a34b22b5e67a622bb3874e52c667bb7cf936f4f05d0a85db58af7'
+            'SKIP'
+            '792d9e91bd36993156676d93b42c6951c9842a6d46b26278e7db2dd35e56d7fa'
+            '45ee3bbaf2eaa31b254015b53501ce653848e64c3571cd75389cc9a1dbef2e9f')
 
 declare -gA _system_libs=(
     [brotli]=brotli
@@ -114,11 +114,12 @@ prepare() {
 }
 
 build() {
+    # https://github.com/archlinuxcn/repo/issues/4647#issuecomment-4021533255
+    export CGO_ENABLED=1
     export CGO_CPPFLAGS="${CPPFLAGS}"
     export CGO_CFLAGS="${CFLAGS}"
     export CGO_CXXFLAGS="${CXXFLAGS}"
     export CGO_LDFLAGS="${LDFLAGS} -fuse-ld=lld"
-    export CGO_ENABLED=1
     export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
     export GOPATH="${srcdir}"
     export CC=clang
