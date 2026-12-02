@@ -4,7 +4,7 @@
 
 pkgname=deepin-file-manager
 pkgver=6.5.60
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc='Deepin File Manager'
 arch=('x86_64')
@@ -41,6 +41,11 @@ prepare() {
   # Include <cstdint> where required when building with GCC 15.
   # https://github.com/linuxdeepin/dde-file-manager/pull/2928
   git cherry-pick -n baa88b600c4398bc49c36a3547077cd8d3a4e5cf
+
+  # Define the pkg-config targets referenced by the exported dfm6-base target.
+  # https://github.com/linuxdeepin/dde-file-manager/pull/3286
+  sed -i '/^find_dependency(Dtk6 /a\find_dependency(PkgConfig)\npkg_check_modules(gio REQUIRED IMPORTED_TARGET gio-unix-2.0)\npkg_check_modules(mount REQUIRED IMPORTED_TARGET mount)\npkg_search_module(X11 REQUIRED IMPORTED_TARGET x11)' \
+    assets/dev/dfm6-base/dfm6-baseConfig.cmake.in
 
   # Backport upstream's Qt 6.10+ private-header target links.
   # https://github.com/linuxdeepin/dde-file-manager/pull/3245
