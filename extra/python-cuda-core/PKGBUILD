@@ -5,7 +5,10 @@
 pkgname=python-cuda-core
 epoch=1
 pkgver=1.3.1
-pkgrel=1
+pkgrel=2
+# The cuda-core package requires a pinned CCCL version in a submodule.
+# Different versions may lead to undefined symbol errors at runtime.
+_cccl_commit=ba8eb88fb78254a07112e60d4e74cac84038fac8
 pkgdesc="Pythonic access to CUDA core functionality"
 arch=(x86_64)
 url="https://nvidia.github.io/cuda-python/cuda-core/latest/index.html"
@@ -32,19 +35,21 @@ checkdepends=(
 )
 source=(
   python-cuda::git+https://github.com/NVIDIA/cuda-python#tag=cuda-core-v$pkgver
+  git+https://github.com/NVIDIA/cccl#commit=$_cccl_commit
   pyproject.patch
-  system-cccl.patch
 )
 b2sums=('b04e137f9e90bb8ec1fcc4de12fb83e432c431036133c6571d352779bb7633c23cc4e4b196f32e29847b28dcb6f717b290c113d366f3d3f8908e14869b6110da'
-        '03ac12de54ddf24634a4830b6af327743166603b114bc1d99e806fe74c77988bfd97c49d8c1395a02cac3672eeac89ed16c5b2af1612ce6412037d229b5610e4'
-        '0ea59ad48a8b555477a88e5fb9ce7aadbf7431b521c43529d872d9e380d4c7aa5990104557c6871a29d65d1b2ed7aa87d9ffc193656703d88d2f97b10ba76a74')
+        '0dbfceaad10bcb267bf2dcbf02a3db27b883392d9a4c15323467f8bf4acb378340a144c83d078bb0ecbe52eaede78f4a8da33b112b1866e67a9a892391b403c5'
+        '03ac12de54ddf24634a4830b6af327743166603b114bc1d99e806fe74c77988bfd97c49d8c1395a02cac3672eeac89ed16c5b2af1612ce6412037d229b5610e4')
 
 prepare() {
   cd python-cuda
+  git submodule init
+  git config submodule.cuda_core/third_party/cccl.url "$srcdir/cccl"
+  git -c protocol.file.allow=always submodule update
+
   # drop upper bound on cython version
   patch -p1 < ../pyproject.patch
-  # use the system CCCL headers instead of the missing git submodule
-  patch -p1 < ../system-cccl.patch
 }
 
 build() {
