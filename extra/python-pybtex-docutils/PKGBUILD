@@ -1,33 +1,54 @@
-# Maintainer: Konstantin Gizdov <arch at kge dot pw>
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+# Contributor: Konstantin Gizdov <arch at kge dot pw>
 # Contributor: Baptiste Jonglez <archlinux at bitsofnetworks dot org>
 # Contributor: Immae
 
 pkgname=python-pybtex-docutils
 pkgver=1.0.3
-pkgrel=2
-pkgdesc="A docutils backend for pybtex"
-arch=("any")
-url="https://github.com/mcmtroffaes/pybtex-docutils"
-license=("MIT")
-depends=('python' 'python-docutils' 'python-pybtex')
-makedepends=('python-setuptools')
-checkdepends=('python-pytest')
-source=("https://pypi.io/packages/source/p/pybtex-docutils/pybtex-docutils-$pkgver.tar.gz")
-sha256sums=('3a7ebdf92b593e00e8c1c538aa9a20bca5d92d84231124715acc964d51d93c6b')
+pkgrel=3
+pkgdesc='A docutils backend for pybtex'
+arch=('any')
+url='https://github.com/mcmtroffaes/pybtex-docutils'
+license=(MIT)
+depends=(
+  python
+  python-docutils
+  python-pybtex
+)
+makedepends=(
+  git
+  python-build
+  python-installer
+  python-setuptools
+)
+checkdepends=(
+  python-pytest
+)
+source=(
+  git+https://github.com/mcmtroffaes/pybtex-docutils#tag=$pkgver
+  drop-pkg-resources.patch
+)
+sha256sums=('137a7672abb79347679678e41a3f89d66b3f555ac7575aeda8fe407304bb5460'
+            'beb3e5655f2eb18401e3ed65bb9a041fb4fb744136e32d5e7b1bc02ccc1f35a2')
+
+prepare() {
+  cd pybtex-docutils
+  patch -p1 -i ../drop-pkg-resources.patch # stop using pkg_resources
+}
 
 build() {
-  cd "${srcdir}/pybtex-docutils-${pkgver}"
-  python setup.py build
+  cd pybtex-docutils
+  python -m build --wheel --no-isolation
 }
 
 check() {
-  cd "${srcdir}/pybtex-docutils-${pkgver}"
-  export PYTHONPATH="${srcdir}/pybtex-docutils-${pkgver}:${srcdir}/pybtex-docutils-${pkgver}/src"
-  pytest
+  cd pybtex-docutils
+  PYTHONPATH="$PWD"/src \
+  pytest -v
 }
 
 package() {
-  cd "${srcdir}/pybtex-docutils-${pkgver}"
-  python setup.py install --root="${pkgdir}" --optimize=1 --skip-build
-  install -Dm644 LICENSE.rst "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  cd pybtex-docutils
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE.rst "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
 }
