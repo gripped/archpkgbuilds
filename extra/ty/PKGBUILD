@@ -2,22 +2,25 @@
 # Maintainer: Caleb Maclennan <caleb@alerque.com>
 
 pkgname=ty
-pkgver=0.0.115
-pkgrel=1
+pkgver=1.0.0
+pkgrel=2
 pkgdesc='Extremely fast Python type checker and language server, written in Rust'
 arch=(x86_64)
 url=https://github.com/astral-sh/ty
 license=(MIT)
 depends=(glibc # libc.so libm.so
+         jemalloc # libjemalloc.so
          libgcc
-         python)
+         python
+         zstd # libzstd.so
+         )
 makedepends=(git
              maturin
              python-installer)
 checkdepends=(uv)
 source=("git+$url.git#tag=$pkgver"
         git+https://github.com/astral-sh/ruff.git)
-b2sums=('b8e4fda16bd55f31446aea0eb422a7fbcffc993ed698a66f3df738dd71bbcc52ca88b523bb4e514b024341cee0b1dcde1dbf3d19deb9585eb08f5bee41cf93c0'
+b2sums=('55fc4757d09669cd7526f831f442c9995a49b8256b35d657562e52e5053dc097e53c580f5654f8169e493d5606c2e0da2bacf41e8da67d2299112a1d3b883fe9'
         'SKIP')
 
 _srcenv() {
@@ -29,6 +32,9 @@ _srcenv() {
   export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
   export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
   CFLAGS+=' -fno-lto'
+  export ZSTD_SYS_USE_PKG_CONFIG=1
+  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
 }
 
 prepare() {
@@ -44,7 +50,7 @@ build() {
   local target_binary="ruff/target/$target/release/$pkgname"
 
   _srcenv
-  maturin build --locked --release --all-features --target "$target" --strip
+  maturin build --locked --release --all-features --target "$target" --strip --compatibility linux
 
   for completion in bash elvish fish nushell zsh; do
     $target_binary generate-shell-completion $completion > $completion-completions
