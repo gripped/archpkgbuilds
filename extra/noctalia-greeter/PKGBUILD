@@ -1,60 +1,67 @@
 # Maintainer: Peter Jung <ptr1337@archlinux.org>
+# Maintainer: Robin Candau <antiz@archlinux.org>
 
 pkgname=noctalia-greeter
-pkgver=1.7.1
+pkgver=1.7.2
 pkgrel=1
 pkgdesc='Minimal greetd greeter matching the look and feel of Noctalia Shell'
 arch=('x86_64')
 url='https://github.com/noctalia-dev/noctalia-greeter'
-license=('MIT AND (Apache-2.0 OR MIT)')
+license=('MIT')
 depends=(
-  'bash'
-  'cairo'
-  'dbus'
-  'fontconfig'
-  'freetype2'
-  'gcc-libs'
-  'glib2'
-  'glibc'
-  'greetd'
-  'libglvnd'
-  'libinput'
-  'libjxl'
-  'librsvg'
-  'libwebp'
-  'libxkbcommon'
-  'libxml2'
-  'pango'
-  'tomlplusplus'
-  'wayland'
-  'wlroots0.20'
+	'bash'
+	'cairo'
+	'dbus'
+	'fontconfig'
+	'freetype2'
+	'gcc-libs'
+	'glib2'
+	'glibc'
+	'greetd'
+	'libgcc'
+	'libglvnd'
+	'libinput'
+	'libjxl'
+	'librsvg'
+	'libstdc++'
+	'libwebp'
+	'libxkbcommon'
+	'libxml2'
+	'pango'
+	'tomlplusplus'
+	'wayland'
+	'wlroots0.20'
 )
 makedepends=(
-  'meson'
-  'nlohmann-json'
-  'stb'
-  'wayland-protocols'
+	'git'
+	'meson'
+	'nlohmann-json'
+	'stb'
+	'wayland-protocols'
 )
 optdepends=(
-  'noctalia: wallpaper and palette sync from Noctalia Shell'
-  'polkit: authorize appearance sync from Noctalia Shell'
-  'xorg-xinit: start X11 sessions'
+	'noctalia: wallpaper and palette sync from Noctalia Shell'
+	'polkit: authorize appearance sync from Noctalia Shell'
+	'xorg-xinit: start X11 sessions'
 )
 provides=('greetd-greeter')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('79344d9629393ab3f4d605068eec94d2bfe8e12402618e1521f46111e27ff6ed')
+source=("git+${url}.git#tag=v${pkgver}?signed")
+sha256sums=('1d9ca31de9c821a4edc79f1d8581d800cb1fb1120e59c26db16c9ef3035df90d')
+validpgpkeys=(5ED4FA03AA76CA17D2D50CEC19AE90196D0BA986  # Ly-sec (gh) <itslysec@gmail.com>, retrieved from https://github.com/ly-sec.gpg
+              4F5283A4B2B96ED8FE4E3E38C07C158BA51C22AA) # Lemmy <lemmy@noctalia.dev>, retrieved from https://github.com/ItsLemmy.gpg
 
 build() {
-  arch-meson $pkgname-$pkgver build
-  meson compile -C build
+	arch-meson "${pkgname}" build
+	meson compile -C build
 }
 
 check() {
-  meson test -C build --print-errorlogs
+	meson test -C build --print-errorlogs
 }
 
 package() {
-  meson install -C build --destdir "$pkgdir"
-  install -Dm644 $pkgname-$pkgver/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
-  install -Dm644 $pkgname-$pkgver/README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+	meson install -C build --destdir "${pkgdir}"
+
+	install -Dm 644 "${pkgname}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+	install -Dm 644 "${pkgname}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 }
