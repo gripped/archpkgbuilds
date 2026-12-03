@@ -1,38 +1,28 @@
-From cda17313eac69ae275f32c8ec3c9b4ef97d12090 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
-Date: Thu, 22 Aug 2024 11:14:18 +0200
-Subject: [PATCH] Use GLib debug functions
+From 50dac1bb58c7f9da9e88226ab9430f6e9e82c408 Mon Sep 17 00:00:00 2001
+From: Balló György <ballogyor@gmail.com>
+Date: Thu, 3 Dec 2026 23:00:00 +0100
+Subject: Use GLib debug functions
 
----
- libgnac/Makefile.am                     |   4 +-
- libgnac/libgnac-converter.c             |  27 +++---
- libgnac/libgnac-debug.c                 | 120 ------------------------
- libgnac/libgnac-debug.h                 |  94 -------------------
- libgnac/libgnac-error.c                 |   7 +-
- libgnac/libgnac-gst-utils.c             |  19 ++--
- libgnac/libgnac-gst.c                   |  21 ++---
- libgnac/libgnac-media-item.c            |  13 ++-
- libgnac/libgnac-metadata.c              |  11 +--
- libgnac/libgnac-output.c                |  13 ++-
- src/gnac-file-list.c                    |   3 +-
- src/gnac-main.c                         |  23 +++--
- src/gnac-options.c                      |  61 ------------
- src/gnac-prefs.c                        |   1 -
- src/gnac-properties.c                   |   5 +-
- src/gnac-settings.c                     |   5 +-
- src/gnac-ui-utils.c                     |   3 +-
- src/gnac-ui.c                           |  19 ++--
- src/gnac-utils.c                        |   3 +-
- src/profiles/gnac-profiles-default.c    |   3 +-
- src/profiles/gnac-profiles-manager.c    |  31 +++---
- src/profiles/gnac-profiles-properties.c |   5 +-
- src/profiles/gnac-profiles-utils.c      |  21 ++---
- 23 files changed, 108 insertions(+), 404 deletions(-)
- delete mode 100644 libgnac/libgnac-debug.c
- delete mode 100644 libgnac/libgnac-debug.h
+Replace the custom logging helpers with GLib's logging functions.
+Remove the obsolete --debug and --verbose options and their
+libunique forwarding commands. Require GLib 2.40 for g_info().
 
+diff --git a/configure.ac b/configure.ac
+index b2c5605..e078ca0 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -67,6 +67,9 @@ PKG_CHECK_MODULES(LIBXML, [
+ AC_SUBST(LIBXML_CFLAGS)
+ AC_SUBST(LIBXML_LIBS)
+ 
++dnl g_info() was added in GLib 2.40.
++PKG_CHECK_MODULES(GLIB, [glib-2.0 >= 2.40])
++
+ dnl Find the UI libraries
+ AM_PATH_GTK_3_0
+ 
 diff --git a/libgnac/Makefile.am b/libgnac/Makefile.am
-index 7fcba6a..eaf4305 100644
+index 7fcba6a..a92f924 100644
 --- a/libgnac/Makefile.am
 +++ b/libgnac/Makefile.am
 @@ -18,9 +18,7 @@ libgnac_la_SOURCES = \
@@ -46,6 +36,14 @@ index 7fcba6a..eaf4305 100644
  
  libgnac_la_CPPFLAGS = \
  	$(DISABLE_DEPRECATED_CFLAGS) \
+@@ -28,6 +26,7 @@ libgnac_la_CPPFLAGS = \
+ 
+ libgnac_la_CFLAGS = \
+ 	$(WARN_CFLAGS) \
++	$(GLIB_CFLAGS) \
+ 	$(GSTREAMER_CFLAGS) \
+ 	$(GTK_CFLAGS) \
+ 	-Wl,--export-dynamic \
 diff --git a/libgnac/libgnac-converter.c b/libgnac/libgnac-converter.c
 index 35d9bc4..9ecdd0c 100644
 --- a/libgnac/libgnac-converter.c
@@ -299,7 +297,7 @@ index 486143e..0000000
 -}
 diff --git a/libgnac/libgnac-debug.h b/libgnac/libgnac-debug.h
 deleted file mode 100644
-index 087e251..0000000
+index 3f2705d..0000000
 --- a/libgnac/libgnac-debug.h
 +++ /dev/null
 @@ -1,94 +0,0 @@
@@ -357,7 +355,7 @@ index 087e251..0000000
 -
 -#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
 -#define libgnac_critical(...) \
--        libgnac_critical_real (__func__, __FILE__, __LINE__, TRUE, __VA_ARGS__)
+-        libgnac_critial_real (__func__, __FILE__, __LINE__, TRUE, __VA_ARGS__)
 -#elif defined(__GNUC__) && __GNUC__ >= 3
 -#define libgnac_critical(...) \
 -        libgnac_critical_real (__FUNCTION__, __FILE__, __LINE__, __VA_ARGS__)
@@ -811,6 +809,18 @@ index c01e980..6d9b511 100644
      g_clear_error(&err);
      return FALSE;
    }
+diff --git a/src/Makefile.am b/src/Makefile.am
+index fffd4b1..e032ce7 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -71,6 +71,7 @@ gnac_CPPFLAGS = \
+ 
+ gnac_CFLAGS = \
+ 	$(AM_CFLAGS) \
++	$(GLIB_CFLAGS) \
+ 	$(GSTREAMER_CFLAGS) \
+ 	$(GTK_CFLAGS) \
+ 	$(NOTIFY_CFLAGS) \
 diff --git a/src/gnac-file-list.c b/src/gnac-file-list.c
 index 98a5075..d38b1bf 100644
 --- a/src/gnac-file-list.c
@@ -1033,6 +1043,32 @@ index 5b537ba..3be7a97 100644
 -  options.debug = enable;
 -  return gnac_options_enable_verbose();
 -}
+diff --git a/src/gnac-options.h b/src/gnac-options.h
+index 91b7343..f55fa49 100644
+--- a/src/gnac-options.h
++++ b/src/gnac-options.h
+@@ -31,8 +31,6 @@
+ G_BEGIN_DECLS
+ 
+ typedef struct {
+-  gboolean   debug;
+-  gboolean   verbose;
+   gchar    **filenames;
+ } GnacCmdLineOptions;
+ 
+@@ -48,12 +46,6 @@ gnac_options_process_late(void);
+ void
+ gnac_options_process_filenames(gchar **filenames);
+ 
+-gboolean
+-gnac_options_enable_verbose(void);
+-
+-gboolean
+-gnac_options_enable_debug(void);
+-
+ G_END_DECLS
+ 
+ #endif /* GNAC_OPTIONS_H */
 diff --git a/src/gnac-prefs.c b/src/gnac-prefs.c
 index 02323dc..ef7336b 100644
 --- a/src/gnac-prefs.c
@@ -1121,7 +1157,7 @@ index 249f14b..6028c5b 100644
    return object;
  }
 diff --git a/src/gnac-ui.c b/src/gnac-ui.c
-index 76f6401..b774cb0 100644
+index 76f6401..fe18020 100644
 --- a/src/gnac-ui.c
 +++ b/src/gnac-ui.c
 @@ -50,7 +50,6 @@
@@ -1132,7 +1168,18 @@ index 76f6401..b774cb0 100644
  #include "profiles/gnac-profiles.h"
  #include "profiles/gnac-profiles-manager.h"
  
-@@ -660,7 +659,7 @@ gnac_ui_notify(const gchar *msg)
+@@ -79,9 +78,7 @@ static UniqueApp *app;
+ 
+ enum {
+   UNIQUE_CMD_0, /* unused: 0 is an invalid command */
+-  UNIQUE_CMD_ADD,
+-  UNIQUE_CMD_DEBUG,
+-  UNIQUE_CMD_VERBOSE
++  UNIQUE_CMD_ADD
+ };
+ #endif /* HAVE_LIBUNIQUE */
+ 
+@@ -660,7 +657,7 @@ gnac_ui_notify(const gchar *msg)
  
  #else /* HAVE_LIBNOTIFY */
  
@@ -1141,16 +1188,34 @@ index 76f6401..b774cb0 100644
  
  #endif /* !HAVE_LIBNOTIFY */
  }
-@@ -965,7 +964,7 @@ gnac_ui_message_received_cb(UniqueApp         *app,
+@@ -954,18 +951,8 @@ gnac_ui_message_received_cb(UniqueApp         *app,
        break;
+     }
  
+-    case UNIQUE_CMD_DEBUG:
+-      gnac_ui_notify(_("Debug mode activated"));
+-      gnac_options_enable_debug();
+-      break;
+-
+-    case UNIQUE_CMD_VERBOSE:
+-      gnac_ui_notify(_("Verbose mode activated"));
+-      gnac_options_enable_verbose();
+-      break;
+-
      default:
 -      libgnac_debug("Received unknown libunique command: %d", command);
 +      g_debug("Received unknown libunique command: %d", command);
        break;
    }
  
-@@ -997,7 +996,7 @@ gnac_ui_init_unique(void)
+@@ -990,49 +977,33 @@ gnac_ui_init_unique(void)
+   /* We only want a single instance of gnac to be running */
+   app = unique_app_new_with_commands("org.gnome.Gnac", NULL,
+       "add-files", UNIQUE_CMD_ADD,
+-      "debug"    , UNIQUE_CMD_DEBUG,
+-      "verbose"  , UNIQUE_CMD_VERBOSE,
+       NULL);
+   g_signal_connect(app, "message-received",
        G_CALLBACK(gnac_ui_message_received_cb), NULL);
  
    if (unique_app_is_running(app)) {
@@ -1159,23 +1224,26 @@ index 76f6401..b774cb0 100644
  
      UniqueResponse response;
  
-@@ -1008,13 +1007,13 @@ gnac_ui_init_unique(void)
-     if (options.debug) {
-       response = unique_app_send_message(app, UNIQUE_CMD_DEBUG, NULL);
-       if (response != UNIQUE_RESPONSE_OK) {
--        libgnac_warning(_("Failed to transmit the debug option"));
-+        g_warning(_("Failed to transmit the debug option"));
-       }
-     /* Transmit the verbose option */
-     } else if (options.verbose) {
-       response = unique_app_send_message(app, UNIQUE_CMD_VERBOSE, NULL);
-       if (response != UNIQUE_RESPONSE_OK) {
--        libgnac_warning(_("Failed to transmit the verbose option"));
-+        g_warning(_("Failed to transmit the verbose option"));
-       }
-     }
+     /* Give the focus to the running instance */
+     response = unique_app_send_message(app, UNIQUE_ACTIVATE, NULL);
  
-@@ -1024,15 +1023,15 @@ gnac_ui_init_unique(void)
+-    /* Transmit the debug option */
+-    if (options.debug) {
+-      response = unique_app_send_message(app, UNIQUE_CMD_DEBUG, NULL);
+-      if (response != UNIQUE_RESPONSE_OK) {
+-        libgnac_warning(_("Failed to transmit the debug option"));
+-      }
+-    /* Transmit the verbose option */
+-    } else if (options.verbose) {
+-      response = unique_app_send_message(app, UNIQUE_CMD_VERBOSE, NULL);
+-      if (response != UNIQUE_RESPONSE_OK) {
+-        libgnac_warning(_("Failed to transmit the verbose option"));
+-      }
+-    }
+-
+     /* Transmit filenames */
+     if (options.filenames) {
+       UniqueMessageData *message = unique_message_data_new();
        gchar **uris = gnac_utils_get_filenames_from_cmd_line(options.filenames);
        g_strfreev(options.filenames);
        if (!unique_message_data_set_uris(message, uris)) {
@@ -1194,7 +1262,7 @@ index 76f6401..b774cb0 100644
        }
      }
  
-@@ -1156,7 +1155,7 @@ gnac_ui_query_tooltip_cb(GtkStatusIcon *status_icon,
+@@ -1156,7 +1127,7 @@ gnac_ui_query_tooltip_cb(GtkStatusIcon *status_icon,
    GFile *tooltip_file = g_file_new_for_uri(tooltip_path);
    LibgnacTags *tags = libgnac_metadata_extract(metadata, tooltip_file, &error);
    if (error) {
@@ -1521,6 +1589,3 @@ index c8fefef..e217604 100755
            g_type_name(G_OBJECT_TYPE(widget)));
      }
  
--- 
-2.46.0
-

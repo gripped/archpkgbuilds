@@ -1,23 +1,10 @@
-From fcc20d0f949dd795d18849f42abc6b776cbf5fd7 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
-Date: Sat, 24 Aug 2024 11:53:54 +0200
-Subject: [PATCH] Add option to disable resample
+From 22b72519d013bbaeca606cf01228d2a089cb6573 Mon Sep 17 00:00:00 2001
+From: Balló György <ballogyor@gmail.com>
+Date: Thu, 3 Dec 2026 02:26:44 +0100
+Subject: Make channel and sample rate overrides optional
 
-Modifying the channels and the sample rate is not needed for most cases. Disable it by default.
----
- data/profiles/base.xml.in                     |  5 ++
- data/profiles/default/CD_Quality,_AAC.xml.in  |  3 +-
- .../default/CD_Quality,_Lossless.xml.in       |  3 +-
- .../profiles/default/CD_Quality,_Lossy.xml.in |  3 +-
- data/profiles/default/CD_Quality,_MP3.xml.in  |  3 +-
- data/profiles/default/Voice,_Lossless.xml.in  |  3 +-
- data/profiles/default/Voice,_Lossy.xml.in     |  3 +-
- data/profiles/profile-base-save.xml           |  1 +
- .../ui/gnac-profiles-base-advanced.xml        | 68 +++++++++++--------
- src/profiles/gnac-profiles-default.c          | 37 ++++++++--
- src/profiles/gnac-profiles-utils.c            | 11 ++-
- src/profiles/gnac-profiles-utils.h            |  4 +-
- 12 files changed, 100 insertions(+), 44 deletions(-)
+Modifying the channels and the sample rate is not
+needed for most cases. Disable it by default.
 
 diff --git a/data/profiles/base.xml.in b/data/profiles/base.xml.in
 index 04e61f6..985f9fa 100755
@@ -36,7 +23,7 @@ index 04e61f6..985f9fa 100755
        <name>Channels</name>
        <variable-name>channels</variable-name>
 diff --git a/data/profiles/default/CD_Quality,_AAC.xml.in b/data/profiles/default/CD_Quality,_AAC.xml.in
-index e7a4239..cd5967e 100644
+index cf4cf79..cda5d68 100644
 --- a/data/profiles/default/CD_Quality,_AAC.xml.in
 +++ b/data/profiles/default/CD_Quality,_AAC.xml.in
 @@ -6,9 +6,10 @@
@@ -46,8 +33,8 @@ index e7a4239..cd5967e 100644
 +    <resample>false</resample>
      <channels>2</channels>
      <sample-rate>44100</sample-rate>
--    <pipeline>audioconvert ! audioresample ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! audioresample ! faac bitrate=128000 ! audio/mpeg, mpegversion=4, stream-format=adts ! aacparse</pipeline>
-+    <pipeline>audioconvert ! audioresample ! faac bitrate=128000 ! audio/mpeg, mpegversion=4, stream-format=adts ! aacparse</pipeline>
+-    <pipeline>audioconvert ! audioresample ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! audioresample ! faac bitrate=128000 ! aacparse</pipeline>
++    <pipeline>audioconvert ! audioresample ! faac bitrate=128000 ! aacparse</pipeline>
    </base>
    <format-specific>
      <bitrate>128000</bitrate>
@@ -275,11 +262,11 @@ index 4fb28ab..872400c 100755
      </child>
    </object>
 diff --git a/src/profiles/gnac-profiles-default.c b/src/profiles/gnac-profiles-default.c
-index 04b8266..0a02352 100755
+index 7d40f5c..eae95b3 100755
 --- a/src/profiles/gnac-profiles-default.c
 +++ b/src/profiles/gnac-profiles-default.c
-@@ -32,6 +32,22 @@
- #include "libgnac-debug.h"
+@@ -31,6 +31,22 @@
+ #include "gnac-ui-utils.h"
  
  
 +static void
@@ -301,7 +288,7 @@ index 04b8266..0a02352 100755
  static void
  gnac_profiles_default_init_ui(BasicFormatInfo *bfi,
                                XMLDoc          *base_values_doc)
-@@ -53,6 +69,12 @@ gnac_profiles_default_init_ui(BasicFormatInfo *bfi,
+@@ -52,6 +68,12 @@ gnac_profiles_default_init_ui(BasicFormatInfo *bfi,
        "properties-table-advanced");
    gtk_grid_attach(GTK_GRID(widget), profile_advanced_base_widget, 0, 0, 2, 1);
  
@@ -314,7 +301,7 @@ index 04b8266..0a02352 100755
    gnac_profiles_utils_init_base_widget(bfi->builder, base_values_doc,
        "combo-channels", "//variable[@id='channels']");
    gnac_profiles_utils_init_base_widget(bfi->builder, base_values_doc,
-@@ -115,13 +137,16 @@ gnac_profiles_default_generate_pipeline(BasicFormatInfo *bfi)
+@@ -114,13 +136,16 @@ gnac_profiles_default_generate_pipeline(BasicFormatInfo *bfi)
  {
    GtkWidget *widget;
    
@@ -332,7 +319,7 @@ index 04b8266..0a02352 100755
  
    g_free(channels);
    g_free(rate);
-@@ -144,7 +169,7 @@ void
+@@ -143,7 +168,7 @@ void
  gnac_profiles_default_reset_ui(BasicFormatInfo *bfi)
  {
    gnac_profiles_utils_reset_values(bfi,
@@ -341,7 +328,7 @@ index 04b8266..0a02352 100755
  }
  
  
-@@ -155,6 +180,7 @@ gnac_profiles_default_init_fields(AudioProfileGeneric *profile,
+@@ -154,6 +179,7 @@ gnac_profiles_default_init_fields(AudioProfileGeneric *profile,
    g_return_if_fail(profile);
  
    gnac_profiles_utils_set_values(bfi,
@@ -349,7 +336,7 @@ index 04b8266..0a02352 100755
        "combo-channels", profile->channels,
        "combo-sample-rate", profile->rate, NULL);
  }
-@@ -169,6 +195,8 @@ gnac_profiles_default_generate_audio_profile(BasicFormatInfo *bfi)
+@@ -168,6 +194,8 @@ gnac_profiles_default_generate_audio_profile(BasicFormatInfo *bfi)
    profile->format_id = g_strdup(bfi->format_id);
    profile->format_name = g_strdup(bfi->format_name);
    profile->pipeline = g_strdup(bfi->pipeline);
@@ -358,7 +345,7 @@ index 04b8266..0a02352 100755
    profile->channels = gnac_profiles_utils_get_value_combo(
        gnac_profiles_utils_get_widget(bfi, "combo-channels"));
    profile->rate = gnac_profiles_utils_get_value_combo(
-@@ -186,7 +214,7 @@ gnac_profiles_default_save_profile(AudioProfileGeneric *profile,
+@@ -185,7 +213,7 @@ gnac_profiles_default_save_profile(AudioProfileGeneric *profile,
    XMLDoc *doc = gnac_profiles_xml_engine_load_doc_xpath(
        PKGDATADIR "/profiles/profile-base-save.xml");
    gnac_profiles_xml_engine_modify_values(doc, "/audio-profile/base/*",
@@ -367,7 +354,7 @@ index 04b8266..0a02352 100755
        generic->description, generic->name, generic->extension,
        generic->format_name, generic->format_id, NULL);
    return doc;
-@@ -211,6 +239,7 @@ gnac_profiles_default_load_generic_audio_profile(const gchar          *filename,
+@@ -210,6 +238,7 @@ gnac_profiles_default_load_generic_audio_profile(const gchar          *filename,
        "format-extension", &profile->extension,
        "name", &profile->name,
        "description", &profile->description,
@@ -375,7 +362,7 @@ index 04b8266..0a02352 100755
        "channels", &profile->channels,
        "sample-rate", &profile->rate,
        "pipeline", &profile->pipeline,
-@@ -232,5 +261,5 @@ gnac_profiles_default_clean_up(BasicFormatInfo *bfi)
+@@ -231,5 +260,5 @@ gnac_profiles_default_clean_up(BasicFormatInfo *bfi)
    gtk_widget_destroy(widget);
  
    gnac_profiles_utils_free_values(bfi,
@@ -383,10 +370,10 @@ index 04b8266..0a02352 100755
 +      "checkbutton-resample", "combo-channels", "combo-sample-rate", NULL);
  }
 diff --git a/src/profiles/gnac-profiles-utils.c b/src/profiles/gnac-profiles-utils.c
-index e038765..f312a29 100755
+index 67cb3ad..3af6cf4 100755
 --- a/src/profiles/gnac-profiles-utils.c
 +++ b/src/profiles/gnac-profiles-utils.c
-@@ -468,11 +468,16 @@ gnac_profiles_utils_init_raw_audioconvert(XMLDoc *doc)
+@@ -467,11 +467,16 @@ gnac_profiles_utils_init_raw_audioconvert(XMLDoc *doc)
  
  
  gchar *
@@ -406,6 +393,22 @@ index e038765..f312a29 100755
  }
  
  
+@@ -746,6 +751,7 @@ gnac_profiles_utils_audio_profile_generic_new(void)
+   profile->format_name = NULL;
+   profile->extension = NULL;
+   profile->pipeline = NULL;
++  profile->resample = NULL;
+   profile->rate = NULL;
+   profile->channels = NULL;
+   
+@@ -764,6 +770,7 @@ gnac_profiles_utils_free_audio_profile_generic(AudioProfileGeneric *profile)
+   g_free(profile->format_name);
+   g_free(profile->extension);
+   g_free(profile->pipeline);
++  g_free(profile->resample);
+   g_free(profile->rate);
+   g_free(profile->channels);
+   g_free(profile);
 diff --git a/src/profiles/gnac-profiles-utils.h b/src/profiles/gnac-profiles-utils.h
 index 9e6608d..ff8ad1f 100755
 --- a/src/profiles/gnac-profiles-utils.h
@@ -428,6 +431,3 @@ index 9e6608d..ff8ad1f 100755
                                       const gchar *rate);
  
  gchar *
--- 
-2.46.0
-

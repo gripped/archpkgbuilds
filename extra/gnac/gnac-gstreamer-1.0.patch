@@ -1,41 +1,19 @@
-From bb18d905b0e9078101368013edca5bbe2f571ae2 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
-Date: Thu, 22 Aug 2024 11:23:58 +0200
-Subject: [PATCH] Port to GStreamer 1.0
+From 631978ae525b86504dd87074382e127efa2c8be2 Mon Sep 17 00:00:00 2001
+From: Balló György <ballogyor@gmail.com>
+Date: Thu, 3 Dec 2026 23:00:00 +0100
+Subject: Port to GStreamer 1.0
 
----
- configure.ac                                  |  20 +-
- data/profiles/aac.xml.in                      |  27 +-
- data/profiles/base.xml.in                     |   2 +-
- data/profiles/default/CD_Quality,_AAC.xml.in  |   4 +-
- .../default/CD_Quality,_Lossless.xml.in       |   2 +-
- .../profiles/default/CD_Quality,_Lossy.xml.in |   2 +-
- data/profiles/default/CD_Quality,_MP3.xml.in  |  14 +-
- data/profiles/default/Voice,_Lossless.xml.in  |   2 +-
- data/profiles/default/Voice,_Lossy.xml.in     |   2 +-
- data/profiles/mp3-lame.xml.in                 | 112 +-----
- data/profiles/ui/gnac-profiles-aac.xml        |  90 +----
- data/profiles/ui/gnac-profiles-lame.xml       | 260 +-------------
- libgnac/libgnac-converter.c                   |   4 +-
- libgnac/libgnac-error.c                       |   2 +-
- libgnac/libgnac-gst.c                         |   4 +-
- libgnac/libgnac-metadata.c                    |  16 +-
- src/Makefile.am                               |   2 +
- src/gnac-options.c                            |   1 +
- src/profiles/formats/gnac-profiles-aac.c      |  35 +-
- src/profiles/formats/gnac-profiles-lame.c     | 331 +++---------------
- src/profiles/formats/gnac-profiles-lame.h     |   4 +-
- src/profiles/formats/gnac-profiles-unknown.c  |   2 +-
- src/profiles/gnac-profiles-default.c          |   1 +
- 23 files changed, 120 insertions(+), 819 deletions(-)
 
 diff --git a/configure.ac b/configure.ac
-index b2c5605..ee9005f 100644
+index e078ca0..73f46f8 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -93,21 +93,21 @@ AC_SUBST(UNIQUE_LIBS)
+@@ -94,23 +94,24 @@ AC_SUBST(UNIQUE_CFLAGS)
+ AC_SUBST(UNIQUE_LIBS)
+ 
  dnl Find the GStreamer libraries
- GSTREAMER_REQUIRED_VERSION=0.10.31
+-GSTREAMER_REQUIRED_VERSION=0.10.31
++GSTREAMER_REQUIRED_VERSION=1.0.0
  PKG_CHECK_MODULES(GSTREAMER, [
 -  gstreamer-0.10              >= $GSTREAMER_REQUIRED_VERSION
 -  gstreamer-base-0.10         >= $GSTREAMER_REQUIRED_VERSION
@@ -58,6 +36,7 @@ index b2c5605..ee9005f 100644
 -AM_GST_ELEMENT_CHECK(wavenc, , AC_MSG_WARN([The 'wavenc' element was not found. This will cause encoding to WAV to fail.]))
 -AM_GST_ELEMENT_CHECK(wavpackenc, , AC_MSG_WARN([The 'wavpackenc' element was not found. This will cause encoding to WAVPACK to fail.]))
 +GST_ELEMENT_CHECK(faac, 1.0, , AC_MSG_WARN([The 'faac' element was not found. This will cause encoding to AAC to fail.]))
++GST_ELEMENT_CHECK(aacparse, 1.0, , AC_MSG_WARN([The 'aacparse' element was not found. This will cause encoding to AAC to fail.]))
 +GST_ELEMENT_CHECK(flacenc, 1.0, , AC_MSG_WARN([The 'flacenc' element was not found. This will cause encoding to FLAC to fail.]))
 +GST_ELEMENT_CHECK(lamemp3enc, 1.0, , AC_MSG_WARN([The 'lamemp3enc' element was not found. This will cause encoding to MP3 to fail.]))
 +GST_ELEMENT_CHECK(wavenc, 1.0, , AC_MSG_WARN([The 'wavenc' element was not found. This will cause encoding to WAV to fail.]))
@@ -129,7 +108,7 @@ index 70665c3..bbef919 100755
    </pipeline>
  </audio-profiles>
 diff --git a/data/profiles/default/CD_Quality,_AAC.xml.in b/data/profiles/default/CD_Quality,_AAC.xml.in
-index d13164f..a56cd75 100644
+index d13164f..c07f3cb 100644
 --- a/data/profiles/default/CD_Quality,_AAC.xml.in
 +++ b/data/profiles/default/CD_Quality,_AAC.xml.in
 @@ -8,12 +8,10 @@
@@ -137,7 +116,7 @@ index d13164f..a56cd75 100644
      <channels>2</channels>
      <sample-rate>44100</sample-rate>
 -    <pipeline>audioconvert ! audio/x-raw-float, rate=44100, channels=2 ! audioconvert ! faac bitrate=128000 outputformat=1</pipeline>
-+    <pipeline>audioconvert ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! faac bitrate=128000 ! audio/mpeg, mpegversion=4, stream-format=adts ! aacparse</pipeline>
++    <pipeline>audioconvert ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! faac bitrate=128000 ! aacparse</pipeline>
    </base>
    <format-specific>
      <bitrate>128000</bitrate>
@@ -226,7 +205,7 @@ index 97d5f1d..82b14a0 100644
    <format-specific>
      <bitrate-cbr/>
 diff --git a/data/profiles/mp3-lame.xml.in b/data/profiles/mp3-lame.xml.in
-index e4e9d09..e3c10d9 100644
+index e4e9d09..a792335 100644
 --- a/data/profiles/mp3-lame.xml.in
 +++ b/data/profiles/mp3-lame.xml.in
 @@ -13,58 +13,27 @@
@@ -271,20 +250,19 @@ index e4e9d09..e3c10d9 100644
          <variable id="quality" type="slider">
            <name>VBR quality</name>
 -          <variable-name>vbr-quality</variable-name>
--          <min-value>0.0</min-value>
--          <max-value>9.0</max-value>
--          <step-value>1.0</step-value>
++          <variable-name>quality</variable-name>
+           <min-value>0.0</min-value>
+           <max-value>9.0</max-value>
+           <step-value>1.0</step-value>
 -          <default-value>3.0</default-value>
 -        </variable>
 -        <variable id="compression-ratio" type="slider">
 -          <name>Compression ratio</name>
 -          <_description>Let lame choose bitrate to achieve selected compression ratio.</_description>
 -          <variable-name>compression-ratio</variable-name>
-+          <variable-name>quality</variable-name>
-           <min-value>0.0</min-value>
+-          <min-value>0.0</min-value>
 -          <max-value>200</max-value>
-+          <max-value>10.0</max-value>
-           <step-value>1.0</step-value>
+-          <step-value>1.0</step-value>
 -          <default-value>0.0</default-value>
 -        </variable>
 -        <variable id="mean-bitrate" type="slider">
@@ -879,10 +857,10 @@ index 8e0f274..2051395 100755
 +  </object>
  </interface>
 diff --git a/libgnac/libgnac-converter.c b/libgnac/libgnac-converter.c
-index 35d9bc4..2674517 100644
+index 6a56754..55d4a27 100644
 --- a/libgnac/libgnac-converter.c
 +++ b/libgnac/libgnac-converter.c
-@@ -1000,13 +1000,13 @@ libgnac_converter_percentage_cb(LibgnacConverter *converter)
+@@ -999,13 +999,13 @@ libgnac_converter_percentage_cb(LibgnacConverter *converter)
    gint64 pos;
    static GstFormat format = GST_FORMAT_TIME;
  
@@ -899,10 +877,10 @@ index 35d9bc4..2674517 100644
          result = CLAMP(processed / priv->total_duration, 0.0f, 1.0f);
          /* XXX this is a workaround to prevent the remaining time
 diff --git a/libgnac/libgnac-error.c b/libgnac/libgnac-error.c
-index 5f4662c..e2f422b 100644
+index bef8fa1..a596b45 100644
 --- a/libgnac/libgnac-error.c
 +++ b/libgnac/libgnac-error.c
-@@ -52,7 +52,7 @@ libgnac_error_handle_missing_plugin(LibgnacMediaItem *item,
+@@ -51,7 +51,7 @@ libgnac_error_handle_missing_plugin(LibgnacMediaItem *item,
    gst_message_unref(msg);
    if (!detail) return;
  
@@ -912,10 +890,10 @@ index 5f4662c..e2f422b 100644
        libgnac_converter_missing_plugin_result_cb, item->parent);
    g_free(detail);
 diff --git a/libgnac/libgnac-gst.c b/libgnac/libgnac-gst.c
-index 8cfa60d..a646826 100644
+index f326f22..eccf055 100644
 --- a/libgnac/libgnac-gst.c
 +++ b/libgnac/libgnac-gst.c
-@@ -223,7 +223,7 @@ libgnac_gst_build_pipeline(LibgnacMediaItem  *item,
+@@ -222,7 +222,7 @@ libgnac_gst_build_pipeline(LibgnacMediaItem  *item,
  
    /* decodebin */
    GstElement *decodebin = libgnac_gstu_make_pipeline_element(item->pipeline,
@@ -924,7 +902,7 @@ index 8cfa60d..a646826 100644
    if (err) {
      g_propagate_error(error, err);
      return;
-@@ -382,7 +382,7 @@ libgnac_gst_newpad_cb(GstElement *decodebin,
+@@ -381,7 +381,7 @@ libgnac_gst_newpad_cb(GstElement *decodebin,
                        gpointer    data)
  {
    LibgnacMediaItem *item = (LibgnacMediaItem *) data;
@@ -932,17 +910,22 @@ index 8cfa60d..a646826 100644
 +	GstCaps *caps = gst_pad_query_caps(pad, NULL);
  
  	if (gst_caps_is_empty(caps) || gst_caps_is_any(caps)) {
-     libgnac_debug("Got a bad caps: %s", gst_caps_to_string(caps));
+     g_debug("Got a bad caps: %s", gst_caps_to_string(caps));
 diff --git a/libgnac/libgnac-metadata.c b/libgnac/libgnac-metadata.c
-index c8f1d39..540586e 100644
+index a6503bb..991037c 100644
 --- a/libgnac/libgnac-metadata.c
 +++ b/libgnac/libgnac-metadata.c
-@@ -209,11 +209,14 @@ libgnac_metadata_process_tag_image(const GstTagList *taglist,
-     GstBuffer *buffer = gst_value_get_buffer(val);
-     g_return_if_fail(buffer);
+@@ -205,14 +205,17 @@ libgnac_metadata_process_tag_image(const GstTagList *taglist,
+   for (i = 0; i < count; i++) {
+     const GValue *val = gst_tag_list_get_value_index(taglist, tag_name, i);
        
+-    GstBuffer *buffer = gst_value_get_buffer(val);
 +    GstSample *sample = gst_value_get_sample(val);
 +    g_return_if_fail(sample);
++
++    GstBuffer *buffer = gst_sample_get_buffer(sample);
+     g_return_if_fail(buffer);
+-      
 +
      gint image_type = GST_TAG_IMAGE_TYPE_NONE;
  
@@ -953,21 +936,28 @@ index c8f1d39..540586e 100644
        g_return_if_fail(caps);
  
        GstStructure *structure = gst_caps_get_structure(caps, 0);
-@@ -231,8 +234,11 @@ libgnac_metadata_process_tag_image(const GstTagList *taglist,
+@@ -230,10 +233,17 @@ libgnac_metadata_process_tag_image(const GstTagList *taglist,
      {
        GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
        GError *error = NULL;
 -      guint8 *data = GST_BUFFER_DATA(buffer);
 -      guint size = GST_BUFFER_SIZE(buffer);
-+      GstMapInfo *info = NULL;
-+      gst_buffer_map(buffer, info, GST_MAP_READ);
-+      guint8 *data = info->data;
-+      guint size = info->size;
-+      gst_buffer_unmap(buffer, info);
++      GstMapInfo info;
++      if (!gst_buffer_map(buffer, &info, GST_MAP_READ)) {
++        g_object_unref(loader);
++        return;
++      }
++
++      gboolean write_ok = gdk_pixbuf_loader_write(loader, info.data,
++          info.size, &error);
++      gst_buffer_unmap(buffer, &info);
  
-       if (!gdk_pixbuf_loader_write(loader, data, size, &error)) {
-         libgnac_debug("Error writing data to pixbuf: %s", error->message);
-@@ -297,8 +303,8 @@ libgnac_metadata_process_tag(const GstTagList *taglist,
+-      if (!gdk_pixbuf_loader_write(loader, data, size, &error)) {
++      if (!write_ok) {
+         g_debug("Error writing data to pixbuf: %s", error->message);
+         gdk_pixbuf_loader_close(loader, NULL);
+         g_object_unref(loader);
+@@ -296,8 +306,8 @@ libgnac_metadata_process_tag(const GstTagList *taglist,
  
    if (g_str_equal(tag_name, GST_TAG_DATE))
    {
@@ -979,18 +969,18 @@ index c8f1d39..540586e 100644
      GDateYear year = g_date_get_year(date);
      g_value_unset(newval);
 diff --git a/src/Makefile.am b/src/Makefile.am
-index fffd4b1..81c9fbc 100644
+index e032ce7..15d57d6 100644
 --- a/src/Makefile.am
 +++ b/src/Makefile.am
-@@ -73,6 +73,7 @@ gnac_CFLAGS = \
- 	$(AM_CFLAGS) \
+@@ -74,6 +74,7 @@ gnac_CFLAGS = \
+ 	$(GLIB_CFLAGS) \
  	$(GSTREAMER_CFLAGS) \
  	$(GTK_CFLAGS) \
 +	$(LIBXML_CFLAGS) \
  	$(NOTIFY_CFLAGS) \
  	$(UNIQUE_CFLAGS) \
  	$(WARN_CFLAGS) \
-@@ -82,6 +83,7 @@ gnac_LDADD = \
+@@ -83,6 +84,7 @@ gnac_LDADD = \
  	$(top_builddir)/libgnac/libgnac.la \
  	$(GSTREAMER_LIBS) \
  	$(GTK_LIBS) \
@@ -999,7 +989,7 @@ index fffd4b1..81c9fbc 100644
  	$(UNIQUE_LIBS)
  
 diff --git a/src/gnac-options.c b/src/gnac-options.c
-index 5b537ba..8dbb212 100644
+index 3be7a97..9614d27 100644
 --- a/src/gnac-options.c
 +++ b/src/gnac-options.c
 @@ -27,6 +27,7 @@
@@ -1011,7 +1001,7 @@ index 5b537ba..8dbb212 100644
  #include <gst/gst.h>
  
 diff --git a/src/profiles/formats/gnac-profiles-aac.c b/src/profiles/formats/gnac-profiles-aac.c
-index 653e8ca..9e06257 100755
+index 653e8ca..f5fa64d 100755
 --- a/src/profiles/formats/gnac-profiles-aac.c
 +++ b/src/profiles/formats/gnac-profiles-aac.c
 @@ -34,8 +34,6 @@ typedef struct
@@ -1065,7 +1055,7 @@ index 653e8ca..9e06257 100755
    
    gnac_profiles_properties_update_textbuffer(pipeline);
  
-+  pipeline = gnac_profiles_utils_add_pipe(pipeline, "audio/mpeg, mpegversion=4, stream-format=adts ! aacparse");
++  pipeline = gnac_profiles_utils_add_pipe(pipeline, "aacparse");
 +
    g_free(aac_bfi.pipeline);
  
@@ -1664,20 +1654,24 @@ index b3906b2..661e609 100755
    gnac_profiles_utils_free_basic_format_info(&lame_bfi);
  }
 diff --git a/src/profiles/formats/gnac-profiles-lame.h b/src/profiles/formats/gnac-profiles-lame.h
-index aa66083..522bb04 100644
+index aa66083..4f20e3b 100644
 --- a/src/profiles/formats/gnac-profiles-lame.h
 +++ b/src/profiles/formats/gnac-profiles-lame.h
-@@ -37,8 +37,8 @@ void
+@@ -37,12 +37,8 @@ void
  gnac_profiles_lame_generate_pipeline(void);
  
  void
 -gnac_profiles_lame_on_encoding_mode_changed(GtkComboBox *widget,
 -                                            gpointer     user_data);
+-
+-void
+-gnac_profiles_lame_advanced_bitrate_on_toggle(GtkWidget       *widget,
+-                                              GtkToggleButton *togglebutton);
 +gnac_profiles_lame_on_target_changed(GtkComboBox *widget,
 +                                     gpointer     user_data);
  
- void
- gnac_profiles_lame_advanced_bitrate_on_toggle(GtkWidget       *widget,
+ G_END_DECLS
+ 
 diff --git a/src/profiles/formats/gnac-profiles-unknown.c b/src/profiles/formats/gnac-profiles-unknown.c
 index edf6957..4d7cb76 100644
 --- a/src/profiles/formats/gnac-profiles-unknown.c
@@ -1692,7 +1686,7 @@ index edf6957..4d7cb76 100644
  static GtkTextView *pipeline_text_view;
  static GtkWidget   *pipeline_box;
 diff --git a/src/profiles/gnac-profiles-default.c b/src/profiles/gnac-profiles-default.c
-index 7ef94ba..04b8266 100755
+index 46b3d75..7d40f5c 100755
 --- a/src/profiles/gnac-profiles-default.c
 +++ b/src/profiles/gnac-profiles-default.c
 @@ -23,6 +23,7 @@
@@ -1703,6 +1697,3 @@ index 7ef94ba..04b8266 100755
  #include <glib/gstdio.h>
  
  #include "gnac-main.h"
--- 
-2.46.0
-

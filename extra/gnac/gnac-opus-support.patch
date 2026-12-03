@@ -1,40 +1,15 @@
-From 57d040d94ddef35767cb1eebe71bbd3cadc90e2c Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
-Date: Thu, 22 Aug 2024 20:01:57 +0200
-Subject: [PATCH] Add support for OPUS format
+From a434d5a7a65ab90067d01c1969d4079690b41665 Mon Sep 17 00:00:00 2001
+From: Balló György <ballogyor@gmail.com>
+Date: Thu, 3 Dec 2026 02:20:09 +0100
+Subject: Add support for OPUS format
 
----
- configure.ac                                  |   1 +
- data/profiles/Makefile.am                     |   1 +
- data/profiles/base.xml.in                     |   1 +
- data/profiles/default/CD_Quality,_AAC.xml.in  |   2 +-
- .../default/CD_Quality,_Lossless.xml.in       |   2 +-
- .../profiles/default/CD_Quality,_Lossy.xml.in |   2 +-
- data/profiles/default/CD_Quality,_MP3.xml.in  |   2 +-
- data/profiles/default/Voice,_Lossless.xml.in  |   2 +-
- data/profiles/default/Voice,_Lossy.xml.in     |   2 +-
- data/profiles/opus.xml.in                     |  61 +++++
- data/profiles/ui/Makefile.am                  |   1 +
- data/profiles/ui/gnac-profiles-opus.xml       | 183 +++++++++++++
- po/POTFILES.in                                |   2 +
- src/Makefile.am                               |   2 +
- src/profiles/formats/gnac-profiles-opus.c     | 256 ++++++++++++++++++
- src/profiles/formats/gnac-profiles-opus.h     |  41 +++
- src/profiles/formats/gnac-profiles-unknown.c  |   2 +-
- src/profiles/gnac-profiles-properties.c       |   2 +
- src/profiles/gnac-profiles-utils.c            |  10 +-
- 19 files changed, 566 insertions(+), 9 deletions(-)
- create mode 100644 data/profiles/opus.xml.in
- create mode 100755 data/profiles/ui/gnac-profiles-opus.xml
- create mode 100755 src/profiles/formats/gnac-profiles-opus.c
- create mode 100644 src/profiles/formats/gnac-profiles-opus.h
 
 diff --git a/configure.ac b/configure.ac
-index ee9005f..9865c0c 100644
+index 73f46f8..b59e677 100644
 --- a/configure.ac
 +++ b/configure.ac
-@@ -106,6 +106,7 @@ dnl Find the GStreamer elements we use, and warn if they are not present
- GST_ELEMENT_CHECK(faac, 1.0, , AC_MSG_WARN([The 'faac' element was not found. This will cause encoding to AAC to fail.]))
+@@ -110,6 +110,7 @@ GST_ELEMENT_CHECK(faac, 1.0, , AC_MSG_WARN([The 'faac' element was not found. Th
+ GST_ELEMENT_CHECK(aacparse, 1.0, , AC_MSG_WARN([The 'aacparse' element was not found. This will cause encoding to AAC to fail.]))
  GST_ELEMENT_CHECK(flacenc, 1.0, , AC_MSG_WARN([The 'flacenc' element was not found. This will cause encoding to FLAC to fail.]))
  GST_ELEMENT_CHECK(lamemp3enc, 1.0, , AC_MSG_WARN([The 'lamemp3enc' element was not found. This will cause encoding to MP3 to fail.]))
 +GST_ELEMENT_CHECK(opusenc, 1.0, , AC_MSG_WARN([The 'opusenc' element was not found. This will cause encoding to OPUS to fail.]))
@@ -65,15 +40,15 @@ index bbef919..04e61f6 100755
    </pipeline>
  </audio-profiles>
 diff --git a/data/profiles/default/CD_Quality,_AAC.xml.in b/data/profiles/default/CD_Quality,_AAC.xml.in
-index a56cd75..e7a4239 100644
+index c07f3cb..cf4cf79 100644
 --- a/data/profiles/default/CD_Quality,_AAC.xml.in
 +++ b/data/profiles/default/CD_Quality,_AAC.xml.in
 @@ -8,7 +8,7 @@
      <_description>Used for converting to CD-quality audio, but with the lossy AAC codec. Use this for preparing files for copying to devices that only support the AAC codec. Note that using this format may be illegal in your jurisdiction; contact your lawyer for advice.</_description>
      <channels>2</channels>
      <sample-rate>44100</sample-rate>
--    <pipeline>audioconvert ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! faac bitrate=128000 ! audio/mpeg, mpegversion=4, stream-format=adts ! aacparse</pipeline>
-+    <pipeline>audioconvert ! audioresample ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! audioresample ! faac bitrate=128000 ! audio/mpeg, mpegversion=4, stream-format=adts ! aacparse</pipeline>
+-    <pipeline>audioconvert ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! faac bitrate=128000 ! aacparse</pipeline>
++    <pipeline>audioconvert ! audioresample ! audio/x-raw, rate=44100, channels=2 ! audioconvert ! audioresample ! faac bitrate=128000 ! aacparse</pipeline>
    </base>
    <format-specific>
      <bitrate>128000</bitrate>
@@ -144,7 +119,7 @@ index 82b14a0..bd59ca8 100644
      <bitrate-cbr/>
 diff --git a/data/profiles/opus.xml.in b/data/profiles/opus.xml.in
 new file mode 100644
-index 0000000..f74b3e1
+index 0000000..25310e9
 --- /dev/null
 +++ b/data/profiles/opus.xml.in
 @@ -0,0 +1,61 @@
@@ -156,7 +131,7 @@ index 0000000..f74b3e1
 +      <_description>A codec designed for interactive speech and music transmission over the Internet, but is also intended for storage and streaming applications.</_description>
 +      <gst-plugin-name>opus</gst-plugin-name>
 +      <output-file-extension>opus</output-file-extension>
-+      <mimetype>audio/opus</mimetype>
++      <mimetype>audio/ogg</mimetype>
 +      <pipeline>
 +        <process id="gstreamer-audio">opusenc</process>
 +        <process id="multiplexer">
@@ -431,7 +406,7 @@ index c581eab..9c9c9d2 100644
  [type: gettext/xml]data/profiles/vorbis.xml.in
  [type: gettext/xml]data/profiles/wav.xml.in
 diff --git a/src/Makefile.am b/src/Makefile.am
-index 81c9fbc..2f21ed1 100644
+index 15d57d6..7f32c3c 100644
 --- a/src/Makefile.am
 +++ b/src/Makefile.am
 @@ -45,6 +45,8 @@ gnac_SOURCES = \
@@ -766,7 +741,7 @@ index 4d7cb76..bf8e936 100644
  static GtkTextView *pipeline_text_view;
  static GtkWidget   *pipeline_box;
 diff --git a/src/profiles/gnac-profiles-properties.c b/src/profiles/gnac-profiles-properties.c
-index afe1440..acfead3 100644
+index 11b0838..ffafccb 100644
 --- a/src/profiles/gnac-profiles-properties.c
 +++ b/src/profiles/gnac-profiles-properties.c
 @@ -34,6 +34,7 @@
@@ -777,7 +752,7 @@ index afe1440..acfead3 100644
  #include "formats/gnac-profiles-speex.h"
  #include "formats/gnac-profiles-unknown.h"
  #include "formats/gnac-profiles-vorbis.h"
-@@ -64,6 +65,7 @@ static FormatModuleGetFuncs formats_get_funcs[] = {
+@@ -63,6 +64,7 @@ static FormatModuleGetFuncs formats_get_funcs[] = {
    gnac_profiles_aac_get_funcs,
    gnac_profiles_flac_get_funcs,
    gnac_profiles_lame_get_funcs,
@@ -786,10 +761,10 @@ index afe1440..acfead3 100644
    gnac_profiles_unknown_get_funcs,
    gnac_profiles_vorbis_get_funcs,
 diff --git a/src/profiles/gnac-profiles-utils.c b/src/profiles/gnac-profiles-utils.c
-index c8fefef..e038765 100755
+index e217604..67cb3ad 100755
 --- a/src/profiles/gnac-profiles-utils.c
 +++ b/src/profiles/gnac-profiles-utils.c
-@@ -30,6 +30,7 @@
+@@ -29,6 +29,7 @@
  
  static gchar *raw = NULL;
  static gchar *audioconvert = NULL;
@@ -797,7 +772,7 @@ index c8fefef..e038765 100755
  
  
  gchar *
-@@ -458,6 +459,11 @@ gnac_profiles_utils_init_raw_audioconvert(XMLDoc *doc)
+@@ -457,6 +458,11 @@ gnac_profiles_utils_init_raw_audioconvert(XMLDoc *doc)
      audioconvert = gnac_profiles_xml_engine_get_text_node(doc,
          "//process[@id='audioconvert']");
    }
@@ -809,7 +784,7 @@ index c8fefef..e038765 100755
  }
  
  
-@@ -465,8 +471,8 @@ gchar *
+@@ -464,8 +470,8 @@ gchar *
  gnac_profiles_utils_get_basepipeline(const gchar *channels,
                                       const gchar *rate)
  {
@@ -820,6 +795,3 @@ index c8fefef..e038765 100755
  }
  
  
--- 
-2.46.0
-
