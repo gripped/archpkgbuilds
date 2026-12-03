@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=qt6-quickcontrols-nemo
-pkgver=6.5.2
+pkgver=6.5.3
 pkgrel=1
 pkgdesc="Qt 6 QML components for Nemomobile"
 arch=('x86_64')
@@ -11,18 +11,14 @@ depends=('mlite' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'ttf-opensans')
 makedepends=('cmake' 'git' 'qt6-shadertools' 'qt6-tools')
 checkdepends=('nemo-theme-glacier' 'xorg-server-xvfb')
 source=("git+https://github.com/nemomobile-ux/qtquickcontrols-nemo.git#tag=$pkgver")
-sha512sums=('63bcdfd14b93520c38f64edf1a12bafb691624483022fa7a005245398f2c822e3946abf27aa4ad856769b5231265792e97dca6dd1edc6adeff214fbcaa468413')
+sha512sums=('514589b1a40836a26146369c8a1b01c94717bb83b8d9e4073e7df528800d329847d90a0fb2f02ddbf0bfb135fe416ec9304e529aac554cf0efbf4d25cb1abce1')
 
 prepare() {
   cd qtquickcontrols-nemo
   # Load the controls module so GlacierRoller can resolve InverseMouseArea.
   sed -i '/^import Nemo$/a import Nemo.Controls' src/controls/qml/GlacierRoller.qml
-  # Register HeaderToolsIndicator as part of the QML module.
-  sed -i '/qml\/HeaderToolsLayout.qml/i\    qml/HeaderToolsIndicator.qml' src/controls/CMakeLists.txt
   # Use the absolute resource path for the bundled fallback icon.
   sed -i 's|"images/listview-icon-template-s.svg"|"qrc:///images/listview-icon-template-s.svg"|' src/controls/qml/ListViewItemWithActions.qml
-  # Avoid assigning undefined children when no tools layout is active.
-  sed -i '/^[[:space:]]*children: if (toolBarLayout) {$/,/^[[:space:]]*}$/c\            children: toolBarLayout ? toolBarLayout.drawerLevels : []' src/controls/qml/Header.qml
   # Keep the indicator usable before a StackView is assigned.
   sed -i 's/target: stackView$/target: stackView || null/' src/controls/qml/HeaderToolsIndicator.qml
 }
