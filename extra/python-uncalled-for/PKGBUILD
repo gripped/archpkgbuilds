@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-uncalled-for
-pkgver=0.6.3
+pkgver=0.6.4
 pkgrel=1
 pkgdesc='Async dependency injection for Python functions'
 arch=('any')
@@ -24,7 +24,7 @@ checkdepends=(
   'python-pytest-timeout'
 )
 source=("git+https://github.com/chrisguidry/uncalled-for.git#tag=$pkgver")
-sha512sums=('433db76554768d954b7fcee1ee0fe7d7a4865ac6cc29be36e74272de3432163c14d7ec21554c77bbe52383372c3821dc80e3b61c42ca240f219a53d9fadde9c4')
+sha512sums=('476583e0211b4e24782c32ca981ddbb6b37c892065c95d4c6a200bd16b7c153c1269fca8740a2a4a28016838b68c2329a945ccee1d2f982f38cd4f3b24443bc0')
 
 build() {
   cd uncalled-for
@@ -33,7 +33,10 @@ build() {
 
 check() {
   cd uncalled-for
-  PYTHONPATH=src python -m pytest
+  # The dependency test needs wheel metadata, and coverage must follow the installed code.
+  python -m venv --system-site-packages --without-pip "$srcdir/test-env"
+  "$srcdir/test-env/bin/python" -m installer dist/*.whl
+  "$srcdir/test-env/bin/python" -m pytest --cov-reset --cov=uncalled_for --cov=tests
 }
 
 package() {
