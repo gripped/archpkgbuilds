@@ -3,7 +3,7 @@
 pkgbase=highs
 pkgname=(highs
          python-highspy)
-pkgver=1.16.0
+pkgver=1.16.1
 pkgrel=1
 pkgdesc='Linear optimization software'
 arch=(x86_64)
@@ -20,7 +20,7 @@ makedepends=(cmake
              python-numpy
              python-scikit-build-core)
 source=(git+https://github.com/ERGO-Code/HiGHS#tag=v$pkgver)
-sha256sums=('a5640d45ce3fa681d3c96c37ae35d138cba410978a9bb1090140a7578b2ca940')
+sha256sums=('526193332d167ab2da4261d037063e5d9f4db410128a607d70abcca0fb5e567b')
 
 build() {
   cmake -B build -S HiGHS \
@@ -28,7 +28,8 @@ build() {
   cmake --build build
 
   cd HiGHS
-  python -m build --wheel --no-isolation
+  python -m build --wheel --no-isolation \
+    -C cmake.define.BUILD_SHARED_LIBS=ON
 }
 
 package_highs() {
@@ -45,5 +46,6 @@ package_python-highspy() {
 
   cd HiGHS
   python -m installer --destdir "$pkgdir" dist/*.whl
+  rm "$pkgdir"/usr/lib/python3.*/site-packages/highspy/libhighs.so.* # Use system lib
   install -Dm644 LICENSE.txt -t "$pkgdir"/usr/share/licenses/$pkgname
 }
