@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-google-genai
-pkgver=3.6.1
+pkgver=3.7.0
 pkgrel=1
 pkgdesc="Google Gen AI Python SDK"
 arch=('any')
@@ -26,12 +26,12 @@ optdepends=('python-aiohttp: asynchronous HTTP transport'
             'python-transformers: Gemma 4 local token counting')
 source=("git+https://github.com/googleapis/python-genai.git#tag=v$pkgver"
         'tenacity-and-mtls.patch')
-sha512sums=('88286f59472bc19ed940aba9f445c472eb9e59b360989ac303a6489cc415a07bfa5c90a38b46c1ef247eec03ca78ef029da8086249ac65afbfab6863c6c952b0'
-            '10d6288f5388ca0482d6a5c1a829b01213d6d418c6cd1fbffde33735b8f39a739fd1c62c0a85922e6e99741ef5ce2df12531b503ee9234c4eff1498d76ddb6f3')
+sha512sums=('a7754014c8c739416dfbf1b8f9bb121574de7736e3080513c0a436e376b4c04f35c0aca8e438a54ae268e2986abadf5e55a09779781b8f98bb941a8a514e800f'
+            '24b4753557fc73c120cc7f366e7d6442d507fdf4b50332fe003f785cd5016d8bd45d81f23614d8428b6423bab88ce339c33345cf4b9f3caaf0ccb074a2bf6e09')
 
 prepare() {
   cd python-genai
-  # Support Tenacity 9.2 and test retry delays without relying on its attributes.
+  # Allow Arch's Tenacity 9.2 in the wheel metadata.
   # Mock the mTLS retry transport without requiring a local client certificate.
   patch -p1 -i "$srcdir/tenacity-and-mtls.patch"
 
@@ -42,6 +42,10 @@ prepare() {
   # Decisions tests still expect the pre-3.0 default API version.
   sed -i 's|POST /v1beta/decisions|POST /v1/decisions|g' \
     google/genai/tests/gaos/test_decisions.py
+
+  # Agent Templates tests still expect the pre-3.0 default API version.
+  sed -i 's|/v1beta/agents|/v1/agents|g' \
+    google/genai/tests/gaos/test_agent_templates.py
 }
 
 build() {
