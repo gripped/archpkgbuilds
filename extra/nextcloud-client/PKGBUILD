@@ -9,8 +9,8 @@
 pkgname=nextcloud-client
 pkgdesc='Nextcloud desktop client'
 epoch=2
-pkgver=35.0.0
-pkgrel=3
+pkgver=35.0.5
+pkgrel=1
 arch=(x86_64)
 url='https://nextcloud.com/'
 _url=https://github.com/nextcloud/desktop
@@ -53,7 +53,9 @@ optdepends=('kio: integration with Dolphin'
             'nautilus-python: integration with Nautilus'
             'python-caja: integration with Caja')
 backup=('etc/Nextcloud/sync-exclude.lst')
-source=("$pkgname::git+$_url.git?signed#tag=v$pkgver")
+source=("$pkgname::git+$_url.git?signed#tag=v$pkgver"
+        0001-fix-tray-include-QFileInfo-in-asyncimageresponse.cpp.patch
+        0001-test-tray-give-TrayAccountMenuQtTest-a-fixed-1920x10.patch)
 # nextcloud does not strive to establish trust paths
 # https://github.com/nextcloud/desktop/issues/8336
 validpgpkeys=(A26B951528EA1BA1678C7AE5D406C75CEE1A36D6  # https://github.com/camilasan
@@ -63,13 +65,20 @@ validpgpkeys=(A26B951528EA1BA1678C7AE5D406C75CEE1A36D6  # https://github.com/cam
               267BF70F7905C2723B0243267D0F74F05C22F553  # https://github.com/mgallien
               3A877D9A896A057948059DEDAD2C27357B2CB11D  # https://github.com/FlexW
               F9A1527B9A2A709350A53ED72A6140D57BE5BB5A  # https://github.com/nilsding
-              9E316195095175B8F035EB4FA2C0CF9EBA674764) # https://github.com/Aiiaiiio
-sha256sums=('c6e945c5c7574a66c3cf10cf25429441edc9a7d6d3f0c5d909291a37990c06ee')
+              9E316195095175B8F035EB4FA2C0CF9EBA674764  # https://github.com/Aiiaiiio
+              28058E3C68E6A78F20625720C839200C384636B0) # https://github.com/claucambra
+sha256sums=('d45c2d8c035d2f290a4c942a6bae67d27214f3031f619e2ea59678183aa61dd7'
+            '4527457abd592ff82cf82046081e3c7398c1707e2d47bb9f1167c197cf2bc079'
+            '2b08ba83979b3d618c72171f9ce23feb1cee2f711a1816cfeebc305511debb66')
 
 prepare() {
 	# tmpdir for check()
 	mkdir -p tmpdir
 	cd $pkgname
+	# Fix build failure due to missing include: https://github.com/nextcloud/desktop/pull/11456
+	git apply "${srcdir}/0001-fix-tray-include-QFileInfo-in-asyncimageresponse.cpp.patch"
+	# Fix test failure due to screen size/font assumptions: https://github.com/nextcloud/desktop/pull/11457
+	git apply "${srcdir}/0001-test-tray-give-TrayAccountMenuQtTest-a-fixed-1920x10.patch"
 	# Monkey patch that disables bulk upload capability which causes infinite
 	# loops for many server/client combos. Feature is also disabled by default on
 	# server end in v23.0.3 because it was so problematic. This can abe re-enabled
