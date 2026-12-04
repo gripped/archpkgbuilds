@@ -3,8 +3,8 @@
 
 _pkgname=triton
 pkgname=python-${_pkgname}
-pkgver=3.5.1
-pkgrel=4
+pkgver=3.9.0
+pkgrel=1
 pkgdesc="Language and compiler for writing highly efficient custom Deep-Learning primitives"
 url="https://triton-lang.org/main/index.html"
 license=(MIT)
@@ -18,31 +18,41 @@ makedepends=(
 	git
 	cmake
 	ninja
-	pybind11
+	nanobind
 	python-setuptools
 	python-build
 	python-wheel
 	python-installer
 )
 _git="https://github.com/triton-lang/triton"
-_llvm="https://github.com/triton-lang/llvm-project"
-# https://github.com/triton-lang/triton/blob/v3.5.1/cmake/llvm-hash.txt
-_commit=7d5de3033187c8a3bb4d2e322f5462cdaf49808f
+_llvm="https://github.com/llvm/llvm-project"
+_llvm_amd="https://github.com/triton-lang/llvm-project"
+# https://github.com/triton-lang/triton/blob/v3.9.0/cmake/llvm-info.json
+_commit=b010a18d2b648cab83c83967ff26b8fde11acdc6
+# The AMD code generation library links its own LLVM, pinned in
+# https://github.com/triton-lang/triton/blob/v3.9.0/cmake/amd-llvm-info.json
+# (head of branch triton-main-amd-20260922)
+_commit_amd=6bc4aaf6641c56ee104f6200c96a6a571bc77052
+_commit_amd_build=1
 source=(
 	"${pkgname}::git+${_git}#tag=v${pkgver}"
 	"${pkgname}-llvm-${pkgver}::git+${_llvm}#commit=${_commit}"
+	"${pkgname}-llvm-amd-${pkgver}::git+${_llvm_amd}#commit=${_commit_amd}"
 	)
-sha256sums=('dae743cae9ab9a8af6bfb4326d7e990af19c4bd734ec584834683eb2abaee9ec'
-            '77b77b6eafa9ebc175922705ebb054067a42849ecc84f64f8a42d9d595a7683b')
+sha256sums=('a8f2587c37b42f097fed995446ea29bfca5ed9c075312f078d7640537cc80a04'
+            '1bea3d687555bf7af0ae2feb74fc17614ca650d2d7ec4c521c4cf4f64c7d9c9f'
+            'SKIP')
 
 prepare() {
 	cd ${pkgname}
-	# We bring our own pybind11, cmake and ninja
+	# We bring our own nanobind, cmake and ninja
 	sed -i '/requires = \[/s/.*/requires = \["setuptools"\]/' pyproject.toml
 	# Werror breaks build with current gcc
 	sed -i 's/-Werror//' CMakeLists.txt
-	# Some classes in python's ast module were removed as of version 3.14
-	git cherry-pick -n c44b870bdd9e1ea8933fd4057b6b59a5e6e5407b
+	# HIP's host_defines.h defines __noinline__, which breaks GCC 16 <format>
+	# when <chrono> is first included after the HIP headers
+	sed -i '1i #include <chrono>' \
+		third_party/proton/csrc/lib/Profiler/RocprofSDK/RocprofSDKProfiler.cpp
 }
 
 build() {
@@ -58,8 +68,47 @@ build() {
 	cmake "${llvm_args[@]}"
 	cmake --build build-llvm
 
+	# Static AMDGPU-only LLVM, flags from triton's .github/workflows/llvm-build.yml
+	local llvm_amd_args=(
+		-G Ninja
+		-S "${pkgname}-llvm-amd-${pkgver}/llvm"
+		-B build-llvm-amd
+		-DCMAKE_BUILD_TYPE=Release
+		-DLLVM_ENABLE_ASSERTIONS=ON
+		-DLLVM_TARGETS_TO_BUILD=AMDGPU
+		-DLLVM_ENABLE_PIC=ON
+		-DBUILD_SHARED_LIBS=OFF
+		-DLLVM_BUILD_LLVM_DYLIB=OFF
+		-DLLVM_LINK_LLVM_DYLIB=OFF
+		-DLLVM_ENABLE_ZSTD=OFF
+		-DLLVM_BUILD_TOOLS=OFF
+		-DLLVM_INCLUDE_TESTS=OFF
+		-DLLVM_INCLUDE_BENCHMARKS=OFF
+		-DLLVM_INCLUDE_EXAMPLES=OFF
+	)
+	cmake "${llvm_amd_args[@]}"
+	cmake --build build-llvm-amd
+
+	local codegen_args=(
+		-G Ninja
+		-S ${pkgname}/third_party/amd/backend/codegen
+		-B build-amd-codegen
+		-DCMAKE_BUILD_TYPE=Release
+		-DLLVM_DIR="${srcdir}"/build-llvm-amd/lib/cmake/llvm
+		-DTRITON_AMD_LLVM_REVISION=${_commit_amd}-${_commit_amd_build}
+	)
+	cmake "${codegen_args[@]}"
+	cmake --build build-amd-codegen
+	# The backend loads the library from triton/backends/amd/lib at runtime
+	install -Dm755 build-amd-codegen/libtriton_amd_codegen.so \
+		-t ${pkgname}/third_party/amd/backend/lib
+
 	cd ${pkgname}
 	export LLVM_BUILD_DIR="${srcdir}"/build-llvm
+	# TRITON_AMD_CODEGEN_PATH stops the build from fetching a prebuilt LLVM for the codegen library
+	# The experimental NVIDIA GSan runtime needs clang, which build-llvm does not contain
+	TRITON_BUILD_NVIDIA_GSAN_RUNTIME=OFF \
+	TRITON_AMD_CODEGEN_PATH="${srcdir}"/build-amd-codegen/libtriton_amd_codegen.so \
 	LLVM_INCLUDE_DIRS="${LLVM_BUILD_DIR}"/include \
 	LLVM_LIBRARY_DIR="${LLVM_BUILD_DIR}"/lib \
 	LLVM_SYSPATH="${LLVM_BUILD_DIR}" \
