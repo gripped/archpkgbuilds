@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=deepin-grand-search
-pkgver=6.0.30
+pkgver=6.0.31
 pkgrel=1
 pkgdesc='System-wide desktop search for DDE'
 arch=('x86_64')
@@ -15,7 +15,7 @@ optdepends=('deepin-manual: for viewing the bundled help manual')
 groups=(deepin-extra)
 source=("git+https://github.com/linuxdeepin/dde-grand-search.git#tag=$pkgver"
          dfm-search-sync.patch)
-sha512sums=('e59541c0d6c402ae420410e2297480eb72015113a4c5a99e4ee1c4db71c63e5dabedaf1b84c85aa92f5bea06a137631aacd52ed5481bfb3b588b3e7eefc041bc'
+sha512sums=('30ce33e4f2e1c77db70b1f1d3da105941ea13808d9c48772778b87cf0deb68417bdb102b8bd40f432d2d0019d3eaa585082f6744fe3a6593ff9487f3ef9abd1f'
             '5a04f3800bef8e1309a31f6641678661247a03c16b6f412b9452142b269919a752a16386247cb69d8e36ce39b0344cc8acd5918363a509c09c43ba69ce3b7f8f')
 
 prepare() {
@@ -28,22 +28,6 @@ prepare() {
   # Remove invalid global PIE flags that break linking shared libraries.
   # https://github.com/linuxdeepin/dde-grand-search/pull/65
   sed -i 's/-fPIE -pie//g' src/*/CMakeLists.txt
-
-  # Extract the bundled ANTLR runtime omitted from the Git tag checkout.
-  # https://github.com/linuxdeepin/dde-grand-search/commit/54eb7ce7234cf6fd3d587eb39c3a697fc55bd265
-  if [[ ! -d 3rdparty/antlr4 ]]; then
-    bsdtar -xf 3rdparty/antlr4.tar.gz -C 3rdparty
-  fi
-
-  # Adapt the bundled ANTLR runtime's obsolete declarations for CMake 4.
-  # https://github.com/linuxdeepin/dde-grand-search/commit/54eb7ce7234cf6fd3d587eb39c3a697fc55bd265
-  sed -i 's/^cmake_minimum_required (VERSION 2\.8)$/cmake_minimum_required (VERSION 3.5)/' \
-    3rdparty/antlr4/antlr4-runtime/CMakeLists.txt
-
-  # Remove bundled ANTLR policy settings no longer accepted by CMake 4.
-  # https://github.com/linuxdeepin/dde-grand-search/commit/54eb7ce7234cf6fd3d587eb39c3a697fc55bd265
-  sed -i '/CMAKE_POLICY(SET CMP0054 OLD)/d; /CMAKE_POLICY(SET CMP0045 OLD)/d; /CMAKE_POLICY(SET CMP0042 OLD)/d; /CMAKE_POLICY(SET CMP0059 OLD)/d' \
-    3rdparty/antlr4/antlr4-runtime/CMakeLists.txt
 
   # Add Qt includes missing from the EventLogUtil header introduced by upstream.
   # https://github.com/linuxdeepin/dde-grand-search/pull/195
