@@ -3,17 +3,20 @@ From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
 Date: Wed, 23 Apr 2025 09:22:02 +0200
 Subject: [PATCH] Add "new-window" command-line option
 
-And specify this action in the desktop file this allows the user to choose
-the desired action when the application is launched: when the "new-window"
-option is requested, a new window will be opened, otherwise raise the
-existing window.
+Add a "New Window" desktop action and a --new-window command-line
+option. When launched without this option, present the existing
+window instead of opening another one.
+
+Open a new default journal in each new window, rather than reusing
+the journal from the existing window.
 ---
  data/org.gnome.Logs.desktop.in |  5 +++++
- src/gl-application.c           | 27 +++++++++++++++++++++++++++
- 2 files changed, 32 insertions(+)
+ src/gl-application.c           | 35 ++++++++++++++++++++++++++++++----
+ src/gl-journal-model.c         |  4 +++-
+ 3 files changed, 39 insertions(+), 5 deletions(-)
 
 diff --git a/data/org.gnome.Logs.desktop.in b/data/org.gnome.Logs.desktop.in
-index 1c12bb6ec48b..3a6ab857cae3 100644
+index 1c12bb6..3a6ab85 100644
 --- a/data/org.gnome.Logs.desktop.in
 +++ b/data/org.gnome.Logs.desktop.in
 @@ -12,3 +12,8 @@ Icon=org.gnome.Logs
@@ -26,22 +29,33 @@ index 1c12bb6ec48b..3a6ab857cae3 100644
 +Exec=gnome-logs --new-window
 +Name=New Window
 diff --git a/src/gl-application.c b/src/gl-application.c
-index 4a6cd6c12b47..84b5ea72c1e1 100644
+index d7e7d88..7dbb3ba 100644
 --- a/src/gl-application.c
 +++ b/src/gl-application.c
-@@ -62,6 +62,11 @@ on_new_window (GSimpleAction *action,
-     application = GTK_APPLICATION (user_data);
-     priv = gl_application_get_instance_private (GL_APPLICATION (application));
+@@ -57,13 +57,18 @@ on_new_window (GSimpleAction *action,
+ {
+     GtkApplication *application;
+     GtkWidget *window;
+-    GlApplicationPrivate *priv;
++    GlJournal *journal;
  
-+    if (priv->journal == NULL) {
-+        g_application_activate (G_APPLICATION (application));
+     application = GTK_APPLICATION (user_data);
+-    priv = gl_application_get_instance_private (GL_APPLICATION (application));
+ 
+-    window = gl_window_new (GTK_APPLICATION (application));
+-    gl_window_load_journal (GL_WINDOW (window), priv->journal);
++    journal = gl_journal_new (NULL);
++    if (journal == NULL)
 +        return;
-+    }
 +
-     window = gl_window_new (GTK_APPLICATION (application));
-     gl_window_load_journal (GL_WINDOW (window), priv->journal);
++    window = gl_window_new (application);
++    gl_window_load_journal (GL_WINDOW (window), journal);
++    g_object_unref (journal);
++
      gtk_window_present (GTK_WINDOW (window));
-@@ -277,33 +282,55 @@ static void
+ }
+ 
+@@ -265,14 +270,25 @@ static void
  gl_application_activate (GApplication *application)
  {
      GlApplicationPrivate *priv;
@@ -57,11 +71,7 @@ index 4a6cd6c12b47..84b5ea72c1e1 100644
 +    }
 +
      priv->journal = gl_journal_new (NULL);
- 
-     if (priv->journal)
-     {
-         launch_window (application);
-     }
+     launch_window (application);
  }
  
  static const GOptionEntry options[] =
@@ -71,15 +81,7 @@ index 4a6cd6c12b47..84b5ea72c1e1 100644
      { "version", 'v', 0, G_OPTION_ARG_NONE, NULL,
        N_("Print version information and exit"), NULL },
      { NULL }
- };
- 
- static gint
- gl_application_handle_local_options (GApplication *application,
-                                      GVariantDict *options)
- {
-     if (g_variant_dict_contains (options, "version"))
-     {
-         g_print ("%s - Version %s\n", g_get_application_name (), PACKAGE_VERSION);
+@@ -288,6 +304,17 @@ gl_application_handle_local_options (GApplication *application,
          return 0;
      }
  
@@ -95,5 +97,27 @@ index 4a6cd6c12b47..84b5ea72c1e1 100644
 +    }
 +
      return -1;
+ }
+ 
+diff --git a/src/gl-journal-model.c b/src/gl-journal-model.c
+index a2fe03a..aa82d90 100644
+--- a/src/gl-journal-model.c
++++ b/src/gl-journal-model.c
+@@ -295,6 +295,8 @@ gl_journal_model_dispose (GObject *object)
+ 
+     gl_journal_model_stop_idle (model);
+ 
++    g_clear_object (&model->journal);
++
+     if (model->query)
+     {
+         gl_query_free (model->query);
+@@ -1211,7 +1213,7 @@ void
+ gl_journal_model_load_journal (GlJournalModel *model,
+                                GlJournal *journal)
+ {
+-    model->journal = journal;
++    g_set_object (&model->journal, journal);
+     gl_journal_model_fetch_more_entries (model, FALSE);
  }
  
