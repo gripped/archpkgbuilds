@@ -5,7 +5,7 @@
 # Contributor: Ivan Sichmann Freitas
 
 pkgname=partclone
-pkgver=0.3.55
+pkgver=0.3.56
 pkgrel=1
 pkgdesc='Utilities to save and restore used blocks on a partition'
 arch=('x86_64')
@@ -14,18 +14,19 @@ license=('GPL-2.0-or-later')
 depends=('e2fsprogs' 'glibc' 'libntfs-3g' 'liburcu' 'ncurses' 'nilfs-utils' 'ntfs-3g' 'openssl' 'util-linux-libs' 'xxhash')
 makedepends=('git' 'docbook-xsl')
 source=("git+https://github.com/Thomas-Tsai/partclone#tag=${pkgver}")
-sha256sums=('a1869daa6adf20cc25e2c031f572210bffa6a79e027186d2ddf4e3697221efbd')
+sha256sums=('297fd92f777b77a5cd9ca54e3e95bf799016ee503065e092577720cbe4d116cb')
 
 prepare() {
-  cd "$pkgname"
+  cd "${pkgname}"
   autoreconf -fi
 }
 
 build() {
-  cd "$pkgname"
+  cd "${pkgname}"
   ./configure \
-    bashcompletiondir='/usr/share/bash-completion/completions' \
     --prefix=/usr \
+    --sbindir=/usr/bin \
+    --with-bashcompdir=/usr/share/bash-completion/completions \
     --enable-extfs \
     --enable-fat \
     --enable-hfsp \
@@ -36,17 +37,16 @@ build() {
     --enable-f2fs \
     --enable-minix \
     --enable-nilfs2 \
-    --enable-xfs \
-    --sbindir=/usr/bin
+    --enable-xfs
   make
 }
 
 package() {
-  cd "$pkgname"
-  make PREFIX=/usr DESTDIR="$pkgdir" install
+  cd "${pkgname}"
+  make PREFIX=/usr DESTDIR="${pkgdir}" install
 
   # Allow bash completions to dynamically load completions for each commands.
-  for binfile in "$pkgdir/usr/bin/"*; do
-    ln -s 'partclone-prompt' "$pkgdir/usr/share/bash-completion/completions/$(basename "$binfile")"
+  for binfile in "${pkgdir}/usr/bin/"*; do
+    ln -s partclone "${pkgdir}/usr/share/bash-completion/completions/${binfile##*/}"
   done
 }
