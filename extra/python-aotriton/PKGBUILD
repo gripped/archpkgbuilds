@@ -4,7 +4,7 @@
 
 _pkgname=aotriton
 pkgname=python-${_pkgname}
-pkgver=0.13b
+pkgver=0.15b
 pkgrel=2
 pkgdesc="Ahead of Time Triton Math Library"
 url="https://github.com/ROCm/aotriton"
@@ -17,9 +17,14 @@ depends=(
 	hip-runtime-amd
 	hipsparselt
 	python
-	python-triton
+	# gfx1250 and the gfx110x tuning need Triton 3.9.0, see .ci/0.15b.yaml
+	'python-triton>=3.9.0'
 	rocm-core
+	xz
 )
+# Pinned in third_party/aiter.txt and third_party/flydsl-kernel.txt
+_aiter=0.1.22
+_flydsl=0.3.1
 makedepends=(
 	cmake
 	git
@@ -37,9 +42,26 @@ makedepends=(
 	python-yaml
 	rocm-toolchain
 	rocm-llvm
+	# Compiles the flyc kernels; third_party/flydsl-compiler.txt pins the version
+	"python-flydsl=${_flydsl}"
 )
-source=("git+https://github.com/ROCm/aotriton#tag=$pkgver")
-sha256sums=('1da23d4dc7d7bf43cb00ba8a74bdb988fd0bac1c5384209a32bb27fe060287b8')
+# The FlyDSL source tree supplies kernels/common and kernels/attention, which
+# the python-flydsl wheel omits
+source=("git+https://github.com/ROCm/aotriton#tag=$pkgver"
+	"git+https://github.com/ROCm/aiter.git#tag=v${_aiter}"
+	"git+https://github.com/ROCm/FlyDSL#tag=v${_flydsl}"
+	python-aotriton-system-flydsl.patch)
+sha256sums=('d0f2f961e22916008b8d55bfb90784a703fab8819f9e214ae2c9338fd4f7acd1'
+            '5bf6f8737dca0a9346cf86dd3e7684ba7baaf896c49e95f98cd88183eee042e9'
+            'eaa5e15a4accf7003a7d83dcd20b159f2df1c89c52af7e88d77ab80e9d6ee4c0'
+            'ae76980736d1d269fe8e1fac100be366926c20947eb965de0e1689e087b18a79')
+
+prepare() {
+	# The build skips its own aiter clone when this checkout exists at the pinned tag
+	git clone -q --branch v${_aiter} "${srcdir}"/aiter "${srcdir}"/build/v3src/aiter
+
+	patch -d ${_pkgname} -Np1 -i "${srcdir}"/python-aotriton-system-flydsl.patch
+}
 
 build() {
 	# define NDEBUG to silence developer logging (as seen in miopen-hip)
@@ -56,9 +78,12 @@ build() {
 		-D AOTRITON_GPU_BUILD_TIMEOUT=0
 		# Don't depend on torch, torch depends on us
 		-D AOTRITON_USE_TORCH=OFF
-		# List taken from release notes
-		-D AOTRITON_TARGET_ARCH="gfx950;gfx1100;gfx1101;gfx1102;gfx1103;gfx1150;gfx1151;gfx1152;gfx1153;gfx1200;gfx1201"
+		# The architectures of python-pytorch that AOTriton supports; gfx117x needs a
+		# Triton newer than 3.9.0, see .ci/0.15b.yaml
+		-D AOTRITON_TARGET_ARCH="gfx90a;gfx942;gfx1100;gfx1101;gfx1102;gfx1103;gfx1150;gfx1151;gfx1152;gfx1153;gfx1200;gfx1201;gfx1250"
     -D AOTRITON_INHERIT_SYSTEM_SITE_TRITON=ON
+		-D AOTRITON_INHERIT_SYSTEM_SITE_FLYDSL=ON
+		-D AOTRITON_FLYDSL_KERNEL_ROOT="${srcdir}"/FlyDSL
 	)
 	cmake "${cmake_args[@]}"
 	cmake --build build
@@ -66,4 +91,5 @@ build() {
 
 package() {
 	DESTDIR="${pkgdir}" cmake --install build
+	install -Dm644 ${_pkgname}/LICENSE -t "${pkgdir}"/usr/share/licenses/${pkgname}
 }
