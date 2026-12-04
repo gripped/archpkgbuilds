@@ -3,7 +3,7 @@
 # Contributor: Xu Fasheng <fasheng.xu[AT]gmail.com>
 
 pkgname=deepin-control-center
-pkgver=6.1.105
+pkgver=6.1.106
 pkgrel=1
 pkgdesc='Control panel of Deepin Desktop Environment'
 arch=('x86_64')
@@ -12,9 +12,9 @@ license=('GPL-3.0-or-later' 'LGPL-3.0-or-later' 'MIT')
 # startdde: org.deepin.dde.Display1
 depends=('dtk6core' 'dtk6declarative' 'dtk6gui' 'dtk6widget' 'qt6-base' 'qt6-declarative'
          'qt6-multimedia' 'qt6-svg' 'qt6-wayland' 'deepin-account-faces' 'deepin-api' 'libpwquality'
-         'deepin-daemon' 'deepin-services' 'startdde' 'deepin-pw-check' 'deepin-network-core'
+         'deepin-daemon' 'deepin-services' 'deepin-shell' 'startdde' 'deepin-pw-check' 'deepin-network-core'
          'deepin-desktop-theme' 'ffmpegthumbnailer' 'icu' 'polkit-qt6' 'xorg-xrandr')
-makedepends=('git' 'cmake' 'deepin-tray-loader' 'gmock' 'gtest' 'ninja' 'qt6-tools'
+makedepends=('git' 'cmake' 'gmock' 'gtest' 'ninja' 'qt6-tools'
              'deepin-gettext-tools' 'doxygen' 'libsystemd' 'extra-cmake-modules'
              'treeland-protocols' 'wlr-protocols')
 # Not packaged: network-manager-l2tp
@@ -22,12 +22,18 @@ conflicts=('dde-control-center' 'dde-dock-applets')
 replaces=('dde-control-center' 'dde-dock-applets')
 groups=('deepin')
 source=("git+https://github.com/linuxdeepin/dde-control-center.git#tag=$pkgver")
-sha512sums=('5e9d4df7ad064863cebc76a160fe1376f26fd463ea110ab855e8e7f899c2fea3afe6361ab7830154c2c5d495671c42cc6a38df04ef8b54748a6937c1dedd1772')
+sha512sums=('555664006a21499cbebcc5fba8c5e25da51a3a75e8e9c6ba5dbb52752ca090c3e5cb31cc54f08586c3a83b277144a9c442b9a271b2fd2c29eb341f73a9066db1')
 
 prepare() {
   mkdir -p build
 
   cd dde-control-center
+
+  # Fix Qt 6.12 build errors in search filtering and Deepin ID downloads.
+  # https://github.com/linuxdeepin/dde-control-center/pull/3616
+  git diff 66fe2edb0770aed96f39739f786e6795a998f3e0^! -- \
+    src/dde-control-center/searchmodel.cpp \
+    src/plugin-deepinid/operation/downloadurl.cpp | git apply
 
   # Keep the wrapper aligned with Arch's /usr/lib executable directory.
   sed -i 's|/usr/libexec/deepin/dde-control-center|/usr/lib/deepin/dde-control-center|' \
