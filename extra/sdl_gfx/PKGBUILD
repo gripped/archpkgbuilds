@@ -3,31 +3,23 @@
 # Contributor: Tom Newsom <Jeepster@gmx.co.uk>
 
 pkgname=sdl_gfx
-pkgver=2.0.27
-pkgrel=2
+pkgver=2.0.28
+pkgrel=1
 pkgdesc="SDL graphics drawing primitives and other support functions"
 url="https://www.ferzkopp.net/wordpress/2016/01/02/sdl_gfx-sdl2_gfx/"
 arch=(x86_64)
 license=(LGPL)
 depends=(sdl)
-source=(https://www.ferzkopp.net/Software/SDL_gfx-2.0/SDL_gfx-${pkgver}.tar.gz)
-sha256sums=('dfb15ac5f8ce7a4952dc12d2aed9747518c5e6b335c0e31636d23f93c630f419')
-
-prepare() {
-  cd SDL_gfx-$pkgver
-
-  # shipped configure was not regenerated since 2.0.25, resulting in bad soname
-  # https://bugs.archlinux.org/task/60821
-  autoreconf -fvi
-}
+makedepends=(cmake)
+source=(https://github.com/ferzkopp/SDL_gfx/archive/refs/tags/v$pkgver/$pkgname-$pkgver.tar.gz)
+sha256sums=('7ed950ae0a5be3be1610bdecaba2fd71c8413927f10e4da267df6d75ea4b35c6')
 
 build() {
-  cd SDL_gfx-$pkgver
-  ./configure --prefix=/usr --disable-mmx
-  make
+  cmake -B build -S SDL_gfx-$pkgver \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
 }
 
 package() {
-  cd SDL_gfx-$pkgver
-  make DESTDIR="$pkgdir" install
+  DESTDIR="$pkgdir" cmake --install build
 }
