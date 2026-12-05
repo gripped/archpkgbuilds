@@ -1,0 +1,45 @@
+# Maintainer: George Rawlinson <grawlinson@archlinux.org>
+
+pkgname=cl-iolib
+_pkgname="${pkgname#cl-}"
+pkgver=0.8.4.r16.g926e172
+pkgrel=2
+pkgdesc='I/O library for Common Lisp'
+arch=(any)
+url='https://github.com/sionescu/iolib'
+license=(MIT)
+depends=(
+  common-lisp
+  cl-asdf
+  libfixposix
+  cl-cffi
+  cl-bordeaux-threads
+  cl-idna
+  cl-swap-bytes
+)
+makedepends=(git)
+checkdepends=(sbcl)
+_commit=926e17263faa9bfdf61f474cb416247ef3ca2145
+source=("$pkgname::git+$url#commit=${_commit}")
+sha512sums=('b49ba3df0844ac7c9af4f63e7d92b2be82203d61cb61781ac6ade42734f38a3e253c0f8c725aff9985fa0d159228dcd11cffe539a50646948ec7d615c1ced7c9')
+b2sums=('5619dce3306c495850b221fa95081e01077069f8b476c6499f7a555f8c449dc689f18e723580ca79560a0641a1703e48217f8007c140c8587406599b1b1718f5')
+
+pkgver() {
+  cd "$pkgname"
+
+  git describe --tags | sed -e 's/^v//' -e 's/-/.r/' -e 's/-/./g'
+}
+
+package() {
+  cd "$pkgname"
+
+  # package
+  install -vd "$pkgdir/usr/share/common-lisp/source/${_pkgname}"
+  cp -vr ./*.asd examples extras src tests version.sexp "$pkgdir/usr/share/common-lisp/source/${_pkgname}"
+
+  # documentation
+  install -vDm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md
+
+  # license
+  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENCE
+}
