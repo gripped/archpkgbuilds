@@ -1,0 +1,41 @@
+# Maintainer: DeepChirp <deepchirp@archlinux.org>
+# Contributor: Connor Behan <connor.behan@gmail.com>
+
+pkgname=libbdplus
+pkgver=0.2.0
+pkgrel=4
+pkgdesc="Open implementation of BD+ protocol"
+arch=('x86_64')
+url="https://www.videolan.org/developers/libbdplus.html"
+license=('LGPL-2.1-or-later')
+depends=(
+    'glibc'
+    'libgcrypt'
+    'libgpg-error'
+)
+source=("https://download.videolan.org/pub/videolan/${pkgname}/${pkgver}/${pkgname}-${pkgver}.tar.bz2"
+        "https://code.videolan.org/videolan/libbdplus/-/commit/1f48dedf01ed031e1f2e2f8a0c19b7bf41858427.patch")
+sha256sums=('b93eea3eaef33d6e9155d2c34b068c505493aa5a4936e63274f4342ab0f40a58'
+            'ac320d94a6432db986e233dcd38fbf7e278488f1902f63faf4b0aba45676b8b0')
+
+prepare() {
+    cd "${pkgname}-${pkgver}"
+
+    # Try pkg-config when gpg-error-config / libgcrypt-config not available
+    patch -Np1 -i "${srcdir}/1f48dedf01ed031e1f2e2f8a0c19b7bf41858427.patch"
+    ./bootstrap
+}
+
+build() {
+    cd "${pkgname}-${pkgver}"
+
+    ./configure --prefix=/usr --disable-static
+    make
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+
+    make DESTDIR="${pkgdir}" install
+    install -Dm644 README.md -t "${pkgdir}/usr/share/doc/${pkgname}"
+}
