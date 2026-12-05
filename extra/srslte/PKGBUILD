@@ -3,9 +3,9 @@
 pkgbase=srslte
 pkgname=($pkgbase $pkgbase-avx2)
 _pkgname=srsRAN_4G
-pkgver=25.10
+pkgver=26.10
 _pkgver=release_${pkgver//./_}
-pkgrel=5
+pkgrel=1
 pkgdesc='Open source SDR LTE software suite from Software Radio Systems (SRS)'
 arch=('x86_64')
 url='https://www.srslte.com'
@@ -16,10 +16,8 @@ depends=('glibc' 'libstdc++' 'libelf' 'libgcc' 'glibc' 'bash'
 makedepends=('cmake' 'boost')
 provides=('srsue' 'srsenb' 'srsepc')
 conflicts=('srsue' 'srsenb' 'srsepc')
-source=("$_pkgname-$pkgver.tar.gz::https://github.com/srsran/srsRAN/archive/$_pkgver.tar.gz"
-         boost-1.89.patch)
-sha512sums=('4536aa1a6d7d64975dc3003af99244bf4e422a0bb4450f3b0e980473579d4009122dfcd117c7033c3b29d2fcb7ba0b78ae72f4d1aca091e274114d03a1a94c46'
-            '7f1a27593f5269b10c4764416bcf5724a68c530c704cf7df07d74bff8ac61a615429f37923222ea09e4305164ebf3aa3b2641f27fd275b013a166e9a4fde2c9d')
+source=("$_pkgname-$pkgver.tar.gz::https://github.com/srsran/srsRAN/archive/$_pkgver.tar.gz")
+sha512sums=('677547af0511eb1f1e23ae33b7e1f06aa8996ff44e85cb8a94bca99289cf7c598afe89410acf95a8aba5769eaf571efa757b04fd90ae74cd2647ff959f4f21e5')
 options=(!lto)
 
 prepare() {
@@ -32,7 +30,7 @@ prepare() {
   # Disable failing test
   sed -i '/add_test(ue_rf_failure/d' srsue/src/CMakeLists.txt
 
-  patch -p1 -i ../boost-1.89.patch
+  sed -e 's|c++14|c++17|g' -i CMakeLists.txt # Fix build with libuhd 4.11
 
   mkdir build
   cp -r "$srcdir"/$_pkgname-$_pkgver "$srcdir"/$_pkgname-avx2-$_pkgver
