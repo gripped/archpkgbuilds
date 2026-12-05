@@ -1,0 +1,43 @@
+# Maintainer: George Rawlinson <grawlinson@archlinux.org>
+
+pkgname=cl-ieee-floats
+pkgver=r27.g9566ce8
+pkgrel=1
+pkgdesc='IEEE-754 implementation for Common Lisp'
+arch=(any)
+url='https://github.com/marijnh/ieee-floats'
+license=(Zlib)
+depends=(common-lisp cl-asdf)
+makedepends=(git)
+checkdepends=(sbcl cl-fiveam)
+_commit=9566ce8adfb299faef803d95736c780413a1373c
+source=(
+  "$pkgname::git+$url#commit=${_commit}"
+  run-tests.lisp
+)
+sha512sums=('c38a561dbf5b3de44db1a972234ddeb17be9e83a1313c3546036db04c47632f4ec2737303fd8f77cc1604053c0422ac0dc0da058707834c2bf90cfc1c2676dc9'
+            '0a8c90bcf3aae093e3fd201fe86a1fd294da5680f50809cfd3cbe0edd33c23b7cfc28c6d1aab6e9c8dd01a5ea5c07130694b09df993bb67bc31c611531fdd6df')
+b2sums=('f696cb6387ce079e03a249309907dcf9259874b2f3e2d38ee73aed84467c3f97ec3f8b011db73bd3cec1192dd8c35dd7ec541c1979e4250d1c71f753eb9700fa'
+        '7d5bba1f31d6dc6444d9e133c7941becab2e65385ac65e8cc5dad57959f41ce1fdbb594328bd966475345b2a180ae0a83f96234013989f5a8cd1e1f41890e841')
+
+pkgver() {
+  cd "$pkgname"
+
+  printf 'r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+check() {
+  cd "$pkgname"
+
+  sbcl --script "$srcdir/run-tests.lisp"
+}
+
+package() {
+  cd "$pkgname"
+
+  # package
+  install -vDm644 -t "$pkgdir/usr/share/common-lisp/source/${pkgname#cl-}" ./*.{lisp,asd}
+
+  # license
+  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+}
