@@ -9,8 +9,8 @@ pkgname=(
   libuhd-utils
   python-uhd
 )
-pkgver=4.9.0.1
-pkgrel=8
+pkgver=4.11.0.0
+pkgrel=2
 pkgdesc="Universal Software Radio Peripheral (USRP) userspace driver"
 arch=(x86_64)
 url="https://github.com/EttusResearch/uhd"
@@ -22,6 +22,8 @@ makedepends=(
   doxygen
   dpdk
   git
+  grpc
+  protobuf
   pybind11
   python-mako
   python-numpy
@@ -30,12 +32,19 @@ makedepends=(
 )
 checkdepends=(python-requests)
 source=("git+$url.git#tag=v$pkgver")
-sha256sums=('74830b4ceffc05173cf21073bf25a8e32458a91bf083f634d349ad1593d86bf8')
+sha256sums=('7b04014c560a5a9f661babfdc7fffade5a8a28dbfb5ad6a7ae7f54fd088bb850')
+
+prepare() {
+  cd uhd
+  git cherry-pick -n 7a4463762710e16cbc5fefde22082d837fac4412 # Fix missing header
+}
 
 build() {
-  export CMAKE_POLICY_VERSION_MINIMUM=3.5
   cmake -S uhd/host -B build \
     -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
+    -DProtobuf_PROTOC_EXECUTABLE=/usr/bin/protoc \
+    -DGRPC_CPP_PLUGIN=/usr/bin/grpc_cpp_plugin \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -Wno-dev \
     -DUHD_GIT_BRANCH_OVERRIDE=UHD-${pkgver%.*.*}
@@ -51,9 +60,11 @@ package_libuhd() {
     boost-libs
     dpdk
     glibc
+    grpc
     libgcc
     libstdc++
     libusb
+    protobuf
     python
   )
   provides=(libuhd.so)
