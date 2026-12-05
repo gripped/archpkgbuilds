@@ -1,0 +1,53 @@
+# Maintainer: George Rawlinson <grawlinson@archlinux.org>
+
+pkgname=cl-ironclad
+_pkgname="${pkgname#cl-}"
+pkgver=0.61.r3.gc2c2909
+pkgrel=2
+pkgdesc='A cryptographic toolkit written in Common Lisp'
+arch=(any)
+url='https://github.com/sharplispers/ironclad'
+license=(BSD-3-Clause)
+depends=(
+  common-lisp
+  cl-asdf
+  cl-bordeaux-threads
+  cl-flexi-streams
+)
+makedepends=(git)
+checkdepends=(sbcl cl-rt)
+_commit=c2c2909b7a0830d858b347f2944f52b774c7b2f4
+source=(
+  "$pkgname::git+$url#commit=${_commit}"
+  run-tests.lisp
+)
+sha512sums=('e15333ffc86e3b6c61beb667efddfadcccc43c61ace4496c5fb9d1764bad539039837816e2acb3738160482673b469d27d71701029a4fcce96ee47857765cc53'
+            'e4a9cc9bbe4cd114e934f3816c17a51a6506daed4b9a25e8257095ccc89dcdc8a182e572c2a541b8f78942a23bdc69b3a3b3c28bd7e5da9e1bb07dbb1153aeed')
+b2sums=('cf1519e96d410dcb2026be1ad07314bdf2e19bcbc535fdf66371a68fa480e2349f5f76a21213ffe614b2ce5d149cc88169d18eb96b431f328b83db272a613796'
+        '55cf92728fbeae1919290ef15c2d265e08b8beb9910845eaeeddb09213e9582e76264e39492648f6f4318b2d27eb16a822a53333a92bed73c7c16d1d2e2b604f')
+
+pkgver() {
+  cd "$pkgname"
+
+  git describe --tags | sed -e 's/^v//' -e 's/-/.r/' -e 's/-/./g'
+}
+
+check() {
+  cd "$pkgname"
+
+  sbcl --script "$srcdir/run-tests.lisp"
+}
+
+package() {
+  cd "$pkgname"
+
+  # package
+  install -vd "$pkgdir/usr/share/common-lisp/source/${_pkgname}"
+  cp -vr ./*.asd src testing "$pkgdir/usr/share/common-lisp/source/${_pkgname}"
+
+  # documentation
+  install -vDm644 -t "$pkgdir/usr/share/doc/$pkgname" README.org
+
+  # license
+  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+}
