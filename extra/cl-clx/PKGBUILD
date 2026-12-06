@@ -2,7 +2,7 @@
 
 pkgname=cl-clx
 _pkgname="${pkgname#cl-}"
-pkgver=0.7.8
+pkgver=0.7.8.r10.g51d2a76
 pkgrel=1
 pkgdesc='An implementation of the X Window System protocol in Common Lisp'
 arch=(any)
@@ -14,9 +14,19 @@ depends=(
   xorg-server
 )
 makedepends=(git)
-source=("$pkgname::git+$url#tag=$pkgver")
-sha512sums=('c6b434f3849d731375abbeed99126ec5101ac54c915a0d2d41943da1d5c75eee9e05f524d5bae87f7bcd41ab10120cd16f461df19e8ff60ed826a70f409a4521')
-b2sums=('093379638a5e62b4105e549139b1da24cbc2bc07bd9545ce4cd43e99d0b9ce2fcaeea9eeaf831efb6f4342744cbe71d0d9bec223bf1eadfab631784bd0c91a12')
+_commit=51d2a760ef2e9a8f7863e003af18dcc446935f0d
+source=(
+  "$pkgname::git+$url#commit=$_commit"
+  UPSTREAM-LICENSE
+)
+b2sums=('338493e88eaf42b1799acae4cec769737aecdbfd5ee1cbfdce14624d7241800206096b2fc1f9f08a8662e472e1cbf12b79a950243c76acc41302e1363158a365'
+        '34618719b2c0a4407b8f83d5ff0e4599337e4bfd5e207563b22ee657b8a04f8e7e384aebe72f1406cf084d9657e0af394175386a1511a304db86b08f4abedd1a')
+
+pkgver() {
+  cd "$pkgname"
+
+  git describe --tags | sed -e 's/^v//' -e 's/-/.r/' -e 's/-/./g'
+}
 
 build() {
   cd "$pkgname/manual"
@@ -38,5 +48,5 @@ package() {
   install -vDm644 -t "$pkgdir/usr/share/info" manual/clx.info
 
   # license
-  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+  install -vDm644 "$srcdir/UPSTREAM-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
