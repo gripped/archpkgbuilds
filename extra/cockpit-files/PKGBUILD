@@ -1,15 +1,29 @@
 # Maintainer: Massimiliano Torromeo <massimiliano.torromeo@gmail.com>
 
 pkgname=cockpit-files
-pkgver=47
+pkgver=48
 pkgrel=1
 pkgdesc='A Featureful File Browser for Cockpit'
 arch=('any')
 url='https://github.com/cockpit-project/cockpit-files'
 license=(LGPL-2.1-or-later)
 depends=(cockpit)
-source=("https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-$pkgver.tar.xz")
-sha256sums=('f52cb03309b961b73bd83e5e7aec686ae36c1a320508f6e93521c138adf0828b')
+makedepends=(nodejs esbuild)
+source=("https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-$pkgver.tar.xz"
+	"https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-node-$pkgver.tar.xz")
+sha256sums=('fbf8e556683563343d10aba25f537f654587a21b2bafd94c41d3796920fa08b0'
+            'da4ab4d5047219a2261deb25efdd7f19bb2c1fd9305157f8b887d628e4717cfb')
+
+prepare() {
+  cd $pkgname
+  ln -sf ../node_modules
+  rm -rf dist runtime-npm-modules.txt metafile.json
+}
+
+build() {
+  cd $pkgname
+  NODE_ENV=production NODE_PATH=/usr/lib/node_modules ./build.js
+}
 
 package() {
   cd $pkgname
