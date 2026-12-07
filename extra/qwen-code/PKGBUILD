@@ -5,7 +5,7 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 
 pkgname=qwen-code
-pkgver=0.25.3
+pkgver=0.26.0
 pkgrel=1
 pkgdesc='Open-source AI agent for the terminal, optimized for Qwen-Coder'
 url='https://github.com/QwenLM/qwen-code'
@@ -32,8 +32,8 @@ optdepends=(
   'sox: voice dictation recording'
 )
 source=("git+https://github.com/QwenLM/qwen-code.git#tag=v${pkgver}")
-sha256sums=('c133333cc774a69d0f376014ae245f32965508e7c38fa8976a2f8d5f80f6a311')
-b2sums=('38621f2b3b454bf1ce047e45ab5dd2f3baa82526db509bf61cfd81ef7816ee0b98747f25f598be7e60d807ee8212c7191b010cfdfdd631b653be5c2861be0fac')
+sha256sums=('211142447c31fbff6d820b90b54e0f24cb32800396f2b97c57fe03ddd86957a2')
+b2sums=('6c57ce61e667424f679e17c5a20038c8cafb6847c7fec20a031fc407a85280aeeb94aef9ea687e02bd3760503335dfcda8084199f65c2d1b76fd496a13c2c455')
 
 prepare() {
   cd $pkgname
@@ -43,13 +43,11 @@ prepare() {
     integrations/external-context/src/provider-extension-local.test.ts
   sed -i -e 's/const packed = JSON\.parse(/const packed = Object.values(JSON.parse(/' \
     -e 's/) as Array<{ filename:/)) as Array<{ filename:/' \
+    integrations/generated-ui/src/mcp.integration.test.ts \
     integrations/test-failure-explorer/src/mcp.integration.test.ts
   # The cumulative-deadline test races its own abort on loaded builders.
   # https://github.com/QwenLM/qwen-code/pull/17342
   git cherry-pick -n 468fa3cade0a26e25f3cfa7eab2c044a66a071dc
-  # Wait for the branch picker's autofocus timer before checking focus.
-  # https://github.com/QwenLM/qwen-code/pull/14842
-  git cherry-pick -n 9f96954843e1151aa88a5a19df8bf0e4c95bcd6c
   # Arch's npm pins globalconfig to /etc/npmrc, so this prefix-relocation test
   # cannot exercise the redaction fallback.
   sed -i "/resolves it with real npm when npm refuses to print the path/ s/^  it(/  it.skip(/" \
@@ -102,8 +100,11 @@ check() {
   # pnpm hoists mobilecli to the workspace root, while the source test only checks the package-local path.
   MOBILECLI_PATH="$PWD/node_modules/mobilecli/bin/mobilecli-linux-amd64" \
     npm run test --workspace=@qwen-code/mobile-mcp
-  # mobile-mcp uses Playwright; run it above without passing Vitest-only flags.
+  # The CUA SDK uses Node's test runner.
+  npm run test --workspace=@qwen-code/cua-sdk
+  # Pass the Vitest flags only to workspaces that use Vitest.
   npm pkg set 'workspaces[]=!packages/mobile-mcp'
+  npm pkg set 'workspaces[]=!packages/cua-driver/typescript'
   # Coverage instrumentation distorts the suite's wall-clock latency gates.
   # Parallel files also exhaust worker deadlines on shared builders.
   # Retry timing-sensitive tests as upstream release lanes do.
