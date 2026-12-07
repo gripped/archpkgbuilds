@@ -54,7 +54,7 @@ pkgname=(
   'python-opentelemetry-instrumentation-urllib3'
   'python-opentelemetry-instrumentation-wsgi'
 )
-pkgver=0.66b3
+pkgver=0.67b0
 pkgrel=1
 pkgdesc="OpenTelemetry Python instrumentation and utilities"
 arch=('any')
@@ -133,12 +133,10 @@ checkdepends=(
 source=("git+https://github.com/open-telemetry/opentelemetry-python-contrib.git#tag=v$pkgver"
         starlette-tests.patch
         fastapi-tests.patch
-        aiohttp-client-tests.patch
         botocore-tests.patch)
-sha256sums=('e948601439edb077c822b628b6cefa07344b022cf92e9f29a6fe228d771cd22d'
+sha256sums=('7da3cc2351757fa3ec452cd4781b0fa5c424fc02690914357ce32494820909a6'
             'a7047e5551989461f6aa3d22c3266a9a14e88e802159b69697d7f54b282aa653'
             '596c9a7ed89337d25ae88bf778152a3f1d40e883a14ae99bfc8230d2b9d034e3'
-            'd75e93c5c003dd51bf98142108b6a835ce38bed1cee3e3756451d89cc22470cc'
             '9758dbe3ae4285797028170c597fdbd073d302224b277ffcd956d612d1c21ba9')
 
 _components=(
@@ -201,8 +199,6 @@ prepare() {
   patch -p1 -i "$srcdir/starlette-tests.patch"
   # Disable native FastAPI telemetry in tests of the contrib instrumentor.
   patch -p1 -i "$srcdir/fastapi-tests.patch"
-  # Handle current aiohttp errors: https://github.com/open-telemetry/opentelemetry-python-contrib/issues/2917
-  patch -p1 -i "$srcdir/aiohttp-client-tests.patch"
   # Follow the HTTP session's new location: https://github.com/open-telemetry/opentelemetry-python/pull/5389
   sed -i 's/http_exporter\._session/http_exporter._client._transport._session/' \
     exporter/opentelemetry-exporter-credential-provider-gcp/tests/test_credential_provider.py
@@ -214,6 +210,15 @@ prepare() {
     instrumentation/opentelemetry-instrumentation-boto3sqs/tests/test_boto3sqs_instrumentation.py
   # Fix DynamoDB inputs and EC2 response/header assertions for current moto/botocore.
   patch -p1 -i "$srcdir/botocore-tests.patch"
+  # The whole Falcon request is an upper bound for the middleware duration.
+  # https://github.com/open-telemetry/opentelemetry-python-contrib/pull/5393
+  sed -i '/^    def test_falcon_metric_values(self):/,/^    def test_metric_uninstrument(self):/ {
+    /^        start = default_timer()$/i\        client = self.client()
+    s/self.client().simulate_get/client.simulate_get/
+    /self.assertAlmostEqual(duration, point.sum, delta=10)/c\
+                    self.assertGreaterEqual(point.sum, 0)\
+                    self.assertLessEqual(point.sum, duration + 1)
+  }' instrumentation/opentelemetry-instrumentation-falcon/tests/test_falcon.py
 }
 
 build() {
