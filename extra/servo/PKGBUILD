@@ -2,7 +2,7 @@
 
 pkgname=servo
 pkgver=0.8.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Parallel Browser Project: web browser written in Rust'
 arch=(x86_64 i686)
 url=https://github.com/servo/servo
@@ -12,6 +12,7 @@ depends=(bzip2
          freetype2
          glu
          gst-plugins-bad
+         jemalloc
          libgl
          libxcursor
          libxi
@@ -19,9 +20,10 @@ depends=(bzip2
          libxrandr
          mesa
          python-dbus
+         sqlite
          ttf-font
-         xcb-util)
-install="$pkgname.install"
+         xcb-util
+         zstd)
 makedepends=(clang
              cmake
              curl
@@ -34,7 +36,6 @@ makedepends=(clang
              python-virtualenv
              rust
              uv)
-backup=("etc/profile.d/$pkgname".{csh,sh})
 source=("$pkgname::git+$url.git#tag=v$pkgver")
 sha256sums=('9234253b60bf1dde39843a6ae977e60b1363e56d9b94ec6768dfe780de9e184b')
 
@@ -48,13 +49,15 @@ _srcenv() {
 	export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
 	CFLAGS+=' -fno-lto'
 	CXXFLAGS+=' -fno-lto'
+	export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
+	export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+	export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
+	export ZSTD_SYS_USE_PKG_CONFIG=1
 	RUSTFLAGS+=" --remap-path-prefix $PWD=/"
 }
 
 prepare() {
 	_srcenv
-	echo 'export PATH=$PATH:/opt/servo' > "$pkgname.sh"
-	echo 'setenv PATH ${PATH}:/opt/servo' > "$pkgname.csh"
 	cargo fetch --locked --target host-tuple
 }
 
@@ -64,10 +67,17 @@ build() {
 }
 
 package() {
-	servopath=$pkgname/target/release
-	install -Dm0755 -t "$pkgdir/opt/servo/" "$servopath/servoshell"
-	install -d "$pkgdir/opt/servo/resources/"
-	cp -r $pkgname/resources/* "$pkgdir/opt/servo/resources"
 	cd "$pkgname"
-	install -Dm0755 -t "$pkgdir/etc/profile.d/" "$pkgname".{csh,sh}
+
+	install -Dm0755 -t "$pkgdir/usr/lib/$pkgname/" "target/release/servoshell"
+	install -d "$pkgdir/usr/lib/$pkgname/resources/"
+	cp -r resources/* "$pkgdir/usr/lib/$pkgname/resources"
+
+	# setup executable symlink
+	install -d "${pkgdir}/usr/bin/"
+	ln -s "../lib/$pkgname/servoshell" "$pkgdir/usr/bin/"
+
+	# compatibility to previous package
+	install -d "$pkgdir/opt"
+	ln -s "../usr/lib/$pkgname" "$pkgdir/opt/"
 }
