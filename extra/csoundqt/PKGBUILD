@@ -2,10 +2,9 @@
 # Maintainer: Brett Cornwall <ainola@archlinux.org>
 # Contributor: rtfreedman
 
-_name=CsoundQt
 pkgname=csoundqt
-pkgver=1.1.3
-pkgrel=3
+pkgver=7.4.6
+pkgrel=2
 epoch=1
 pkgdesc="A frontend for Csound"
 arch=(x86_64)
@@ -22,26 +21,46 @@ depends=(
   csound-doc
   glibc
   hicolor-icon-theme
-  qt5-base
-  qt5-declarative
+  qt6-base
+  qt6-declarative
+  qt6-webengine
 )
 makedepends=(
   csound
+  git
   rtmidi
 )
 optdepends=('python: for examples')
-source=($pkgname-$pkgver.tar.gz::https://github.com/$pkgname/$pkgname/archive/v$pkgver.tar.gz)
-sha512sums=('f3315a2d161e2247610d61e55f57d522037d39693d2986c273cee69f5e829872dab2a3c25eaff7d811fd032c83af6f6be93127863d79f4de1b9565eabbff0f34')
-b2sums=('d46a8e5dd855d682d0876835155d7caba78b3631b0ce5b857e02ba5ec352c393c29009918d949dbd2091f289828fd2446a25b10e779eb53c453f897218a684f8')
+source=(
+    "git+https://github.com/$pkgname/$pkgname.git#tag=v$pkgver"
+    "git+https://github.com/litehtml/litehtml.git"
+)
+sha512sums=('1c825c1d2deac0f142b310a89244ff923de98f9150b3f805ca7193f6fd0857fbd7ee8feba89eea0da3280885ba3287b24437ea5493d8e299e2dcbea2605d5ff9'
+            'SKIP')
+b2sums=('5783d4977f332842259fefd968785c5c6324b2d7ffebb7a4098d7a7f8d76636a275f5f8b1f4b074a8225f26ec0f6b8a1cfc6d733300a3ae06ac5ecd9f4c9169e'
+        'SKIP')
+
+prepare() {
+  cd $pkgname
+  git submodule init
+  git config submodule.libs/libdep.url "$srcdir/third_party/litehtml"
+  git -c protocol.file.allow=always submodule update
+
+  # https://github.com/CsoundQt/CsoundQt/issues/502
+  sed -i 's/CsoundQt-d-cs7/CsoundQt-d-html-cs7/' io.github.CsoundQt.CsoundQt.desktop
+}
 
 build() {
-  cd $_name-$pkgver
-  qmake-qt5 qcs.pro \
-    SHARE_DIR="$pkgdir/usr/share" \
-    INSTALL_DIR="$pkgdir/usr" \
-    CONFIG+=rtmidi \
+  local qmake_options=(
+    SHARE_DIR="$pkgdir/usr/share"
+    INSTALL_DIR="$pkgdir/usr"
+    CONFIG+=rtmidi
     CONFIG+=record_support
-#   CONFIG+=html_webengine - depends on qtwebengine, reenable when ported to Qt 6
+    CONFIG+=html_support
+  )
+
+  cd $pkgname
+  qmake6 "${qmake_options[@]}" qcs.pro
   make
 }
 
@@ -53,6 +72,6 @@ package() {
     rtmidi librtmidi.so
   )
 
-  make DESTDIR="${pkgdir}" install -C $_name-$pkgver
-  install -vDm 644 $_name-$pkgver/{ChangeLog,README.md} -t "$pkgdir/usr/share/doc/$pkgname/"
+  make DESTDIR="${pkgdir}" install -C $pkgname
+  install -vDm 644 $pkgname/README.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }
