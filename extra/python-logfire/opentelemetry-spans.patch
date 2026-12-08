@@ -1,0 +1,238 @@
+diff --git a/logfire-sdk/logfire/_internal/tracer.py b/logfire-sdk/logfire/_internal/tracer.py
+index 2de1ad75111464f1fd2412f52002d6d48dbb0c18..33df8ee3bb33426a174f77b48de352e18f4453ba 100644
+--- a/logfire-sdk/logfire/_internal/tracer.py
++++ b/logfire-sdk/logfire/_internal/tracer.py
+@@ -44,6 +44,7 @@ from .utils import (
+     safe_str,
+     safe_type_name,
+     sha256_string,
++    span_to_dict,
+ )
+ 
+ if TYPE_CHECKING:
+@@ -456,20 +457,11 @@ class PendingSpanProcessor(SpanProcessor):
+             ),
+         }
+         start_and_end_time = span.start_time
+-        pending_span = ReadableSpan(
+-            name=span.name,
+-            context=span_context,
+-            parent=real_span_context,
+-            resource=span.resource,
+-            attributes=attributes,
+-            events=span.events,
+-            links=span.links,
+-            status=span.status,
+-            kind=span.kind,
+-            start_time=start_and_end_time,
+-            end_time=start_and_end_time,
+-            instrumentation_scope=span.instrumentation_scope,
++        span_dict = span_to_dict(span)
++        span_dict.update(
++            context=span_context, parent=real_span_context, attributes=attributes, end_time=start_and_end_time
+         )
++        pending_span = ReadableSpan(**span_dict)
+         self.processor.on_end(pending_span)
+ 
+ 
+diff --git a/logfire-sdk/logfire/_internal/utils.py b/logfire-sdk/logfire/_internal/utils.py
+index b93de84edc1563421620f7456e798c97ba23eda7..acfa9d6860a17e7167c504e19beed11c733221d1 100644
+--- a/logfire-sdk/logfire/_internal/utils.py
++++ b/logfire-sdk/logfire/_internal/utils.py
+@@ -20,6 +20,7 @@ from types import TracebackType
+ from typing import (
+     TYPE_CHECKING,
+     Any,
++    NotRequired,
+     TypedDict,
+     TypeVar,
+     Union,
+@@ -169,11 +170,12 @@ class ReadableSpanDict(TypedDict):
+     start_time: int | None
+     end_time: int | None
+     instrumentation_scope: InstrumentationScope | None
++    _type: NotRequired[str | None]
+ 
+ 
+ def span_to_dict(span: ReadableSpan) -> ReadableSpanDict:
+     """See ReadableSpanDict."""
+-    return ReadableSpanDict(
++    span_dict = ReadableSpanDict(
+         name=span.name,
+         context=span.context,
+         parent=span.parent,
+@@ -187,6 +189,9 @@ def span_to_dict(span: ReadableSpan) -> ReadableSpanDict:
+         end_time=span.end_time,
+         instrumentation_scope=span.instrumentation_scope,
+     )
++    if hasattr(span, '_type'):
++        span_dict['_type'] = span._type
++    return span_dict
+ 
+ 
+ class UnexpectedResponse(RequestException):
+diff --git a/tests/otel_integrations/test_aws_lambda.py b/tests/otel_integrations/test_aws_lambda.py
+index f4bcab2d22615695010fe07785e27125027c14b1..a56ede9ba3b89b9f76d311c08f3e3045a92312a8 100644
+--- a/tests/otel_integrations/test_aws_lambda.py
++++ b/tests/otel_integrations/test_aws_lambda.py
+@@ -52,7 +52,12 @@ def test_instrument_aws_lambda(exporter: TestExporter) -> None:
+         )
+         lambda_handler({'key': 'value', 'context': current_context}, context)
+ 
+-    assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
++    spans = exporter.exported_spans_as_dict(parse_json_attributes=True)
++    attributes = spans[1]['attributes']
++    if 'faas.invocation.id' in attributes:
++        assert 'faas.invocation_id' not in attributes
++        attributes['faas.invocation_id'] = attributes.pop('faas.invocation.id')
++    assert spans == snapshot(
+         [
+             {
+                 'name': 'span',
+diff --git a/tests/otel_integrations/test_sqlalchemy.py b/tests/otel_integrations/test_sqlalchemy.py
+index c8e79cf03a76d486b16c658fe4597c7d85e9d87b..bbc1a64b68075cd2912deed6371f4dc264d6529a 100644
+--- a/tests/otel_integrations/test_sqlalchemy.py
++++ b/tests/otel_integrations/test_sqlalchemy.py
+@@ -242,7 +242,9 @@ CREATE TABLE auth_records ( id INTEGER … t VARCHAR NOT NULL, PRIMARY KEY (id)
+ # Retain relative database names in spans while giving each case its own directory.
+ @pytest.mark.usefixtures('tmp_dir_cwd')
+ @pytest.mark.parametrize('parameter', ['engine', 'engines'])
+-def test_sqlalchemy_instrumentation_commenter(parameter: str, exporter: TestExporter):
++def test_sqlalchemy_instrumentation_commenter(parameter: str, exporter: TestExporter, config_kwargs: dict[str, Any]):
++    # Keep wall-clock SQLite metrics out of the SQL comment span snapshots.
++    logfire.configure(**config_kwargs, metrics=logfire.MetricsOptions())
+     with sqlite_engine(Path('example3.db')) as engine:
+         instrumentation_parameters: dict[str, Any] = {
+             'enable_commenter': True,
+@@ -450,8 +452,9 @@ async def test_sqlalchemy_async_instrumentation(parameter: str, exporter: TestEx
+         assert isinstance(db_name, str)
+         assert isinstance(span['name'], str)
+         assert span['name'].endswith(f' {db_name}')
+-        assert db_operation == span['name']
+-        span['name'] = span['name'][: -(len(db_name) + 1)]
++        operation = span['name'][: -(len(db_name) + 1)]
++        assert db_operation in (span['name'], operation)
++        span['name'] = operation
+ 
+     assert spans == snapshot(
+         [
+diff --git a/tests/otel_integrations/test_sqlite3.py b/tests/otel_integrations/test_sqlite3.py
+index c280b056433a3b8673ee1142e0fea68314a5249a..b74bb91e9bc8c26ad93211ed12a97e5adf7f90ef 100644
+--- a/tests/otel_integrations/test_sqlite3.py
++++ b/tests/otel_integrations/test_sqlite3.py
+@@ -1,5 +1,6 @@
+ import importlib
+ import sqlite3
++from contextlib import closing
+ from unittest import mock
+ 
+ import pytest
+@@ -24,10 +25,11 @@ def uninstrument_after_test():
+         SQLite3Instrumentor().uninstrument()
+ 
+ 
+-def test_sqlite3_instrumentation(exporter: TestExporter):
++def test_sqlite3_instrumentation(exporter: TestExporter, config_kwargs):
++    logfire.configure(**config_kwargs, metrics=logfire.MetricsOptions())
+     logfire.instrument_sqlite3()
+ 
+-    with sqlite3.connect(':memory:') as conn:
++    with closing(sqlite3.connect(':memory:')) as conn, conn:
+         cur = conn.cursor()
+         cur.execute('DROP TABLE IF EXISTS test')
+         cur.execute('CREATE TABLE test (id INT PRIMARY KEY, name VARCHAR(255))')
+@@ -92,11 +94,9 @@ def test_sqlite3_instrumentation(exporter: TestExporter):
+             ]
+         )
+ 
+-    conn.close()
+-
+-
+-def test_instrument_sqlite3_connection(exporter: TestExporter):
+-    with sqlite3.connect(':memory:') as conn:
++def test_instrument_sqlite3_connection(exporter: TestExporter, config_kwargs):
++    logfire.configure(**config_kwargs, metrics=logfire.MetricsOptions())
++    with closing(sqlite3.connect(':memory:')) as conn, conn:
+         cur = conn.cursor()
+         cur.execute('DROP TABLE IF EXISTS test')
+         cur.execute('CREATE TABLE test (id INT PRIMARY KEY, name VARCHAR(255))')
+@@ -144,7 +144,6 @@ def test_instrument_sqlite3_connection(exporter: TestExporter):
+         assert len(exporter.exported_spans_as_dict(parse_json_attributes=True)) == spans_before_uninstrument
+         values = cur.execute('SELECT * FROM test').fetchall()
+         assert values == [(1, 'test'), (2, 'test-2')]
+-    conn.close()
+ 
+ 
+ def test_missing_opentelemetry_dependency() -> None:
+diff --git a/tests/otel_integrations/test_starlette.py b/tests/otel_integrations/test_starlette.py
+index 01693f5cbcf8a2ae7226890776bd25a7eab34890..308cb4b6d4b6384eb40b526ed830d0e209df463a 100644
+--- a/tests/otel_integrations/test_starlette.py
++++ b/tests/otel_integrations/test_starlette.py
+@@ -197,7 +197,13 @@ def test_scrubbing(client: TestClient, exporter: TestExporter) -> None:
+             headers={'TestAuthorization': 'Bearer abcd'},
+         )
+ 
+-    assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
++    spans = exporter.exported_spans_as_dict(parse_json_attributes=True)
++    attributes = spans[0]['attributes']
++    duration_attributes = attributes['logfire.metrics']['http.server.request.duration']['details'][0]['attributes']
++    # Newer OTel ASGI records the exception type on both the span and the duration metric.
++    if 'error.type' in attributes or 'error.type' in duration_attributes:
++        assert attributes.pop('error.type') == duration_attributes.pop('error.type') == 'ValueError'
++    assert spans == snapshot(
+         [
+             {
+                 'name': 'GET /secret/{path_param}',
+diff --git a/tests/test_logfire.py b/tests/test_logfire.py
+index 4e46c9acbade373c09e982b52cc1d4e097f82d8e..e9675617f5276171ba8e34e9ee2b2e25398fc6c4 100644
+--- a/tests/test_logfire.py
++++ b/tests/test_logfire.py
+@@ -47,7 +47,7 @@ from logfire._internal.formatter import FormattingFailedWarning
+ from logfire._internal.integrations.executors import serialize_config
+ from logfire._internal.main import NoopSpan
+ from logfire._internal.tracer import record_exception
+-from logfire._internal.utils import SeededRandomIdGenerator, is_instrumentation_suppressed
++from logfire._internal.utils import SeededRandomIdGenerator, is_instrumentation_suppressed, span_to_dict
+ from logfire.integrations.logging import LogfireLoggingHandler
+ from logfire.testing import TestExporter
+ from tests.test_metrics import get_collected_metrics
+@@ -3020,32 +3020,13 @@ def test_large_negative_int(exporter: TestExporter) -> None:
+ 
+ 
+ def test_readable_span_signature():
+-    # This is to test that we are providing all the arguments we can when
+-    # constructing ReadableSpans (e.g. in PendingSpanProcessor and SpanProcessorWrapper)
+-    # i.e. if this test fails it means that the OTEL SDK has been updated
+-    # and places in our code constructing ReadableSpans needs to be updated to add the new arguments.
+-    signature = inspect.signature(ReadableSpan.__init__)
+-    assert set(signature.parameters.keys()) == {
+-        'self',
+-        'name',
+-        'context',
+-        'parent',
+-        'resource',
+-        'attributes',
+-        'events',
+-        'links',
+-        'status',
+-        'kind',
+-        'start_time',
+-        'end_time',
+-        'instrumentation_scope',
+-        # Apart from `self`, this is the only argument that we currently don't use,
+-        # because the property is deprecated.
+-        # Hopefully that means that it's not important or used much.
+-        # Either way it's probably not a disaster if it isn't in the pending span,
+-        # it'll still make it in the final span.
+-        'instrumentation_info',
+-    }
++    parameters = set(inspect.signature(ReadableSpan.__init__).parameters) - {'self', 'instrumentation_info'}
++    if '_type' in parameters:
++        span = ReadableSpan('test', _type='test.operation')
++        assert ReadableSpan(**span_to_dict(span))._type == 'test.operation'
++    else:
++        span = ReadableSpan('test')
++    assert set(span_to_dict(span)) == parameters
+ 
+ 
+ def test_tags(exporter: TestExporter) -> None:

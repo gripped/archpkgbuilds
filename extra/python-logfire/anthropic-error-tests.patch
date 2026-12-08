@@ -1,0 +1,54 @@
+diff --git a/tests/otel_integrations/test_llm_request_errors.py b/tests/otel_integrations/test_llm_request_errors.py
+index 832859211ea96d8db6aefa4a0c8ab76c10998b29..f77e620e53e347977fca6fb8d7d9014dccade866 100644
+--- a/tests/otel_integrations/test_llm_request_errors.py
++++ b/tests/otel_integrations/test_llm_request_errors.py
+@@ -175,11 +175,12 @@ def test_anthropic_request_failure_records_error_type(exporter: TestExporter) ->
+             api_key='unused', base_url='https://example.invalid', http_client=httpx_client, max_retries=0
+         )
+         with logfire.instrument_anthropic(client):
+-            with pytest.raises(anthropic.RateLimitError, match='slow down'):
++            with pytest.raises(anthropic.RateLimitError, match='slow down') as exc_info:
+                 client.messages.create(
+                     max_tokens=10, model='test-model', messages=[{'role': 'user', 'content': 'hello'}]
+                 )
+ 
++    message = str(exc_info.value)
+     assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
+         [
+             {
+@@ -255,8 +256,8 @@ def test_anthropic_request_failure_records_error_type(exporter: TestExporter) ->
+                         'timestamp': 4000000000,
+                         'attributes': {
+                             'exception.type': 'anthropic.RateLimitError',
+-                            'exception.message': "Error code: 429 - {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'slow down'}}",
+-                            'exception.stacktrace': "anthropic.RateLimitError: Error code: 429 - {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'slow down'}}",
++                            'exception.message': message,
++                            'exception.stacktrace': f'anthropic.RateLimitError: {message}',
+                             'exception.escaped': 'True',
+                         },
+                     }
+@@ -274,11 +275,12 @@ async def test_anthropic_async_request_failure_records_error_type(exporter: Test
+             api_key='unused', base_url='https://example.invalid', http_client=httpx_client, max_retries=0
+         )
+         with logfire.instrument_anthropic(client):
+-            with pytest.raises(anthropic.RateLimitError, match='slow down'):
++            with pytest.raises(anthropic.RateLimitError, match='slow down') as exc_info:
+                 await client.messages.create(
+                     max_tokens=10, model='test-model', messages=[{'role': 'user', 'content': 'hello'}]
+                 )
+ 
++    message = str(exc_info.value)
+     assert exporter.exported_spans_as_dict(parse_json_attributes=True) == snapshot(
+         [
+             {
+@@ -354,8 +356,8 @@ async def test_anthropic_async_request_failure_records_error_type(exporter: Test
+                         'timestamp': 4000000000,
+                         'attributes': {
+                             'exception.type': 'anthropic.RateLimitError',
+-                            'exception.message': "Error code: 429 - {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'slow down'}}",
+-                            'exception.stacktrace': "anthropic.RateLimitError: Error code: 429 - {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'slow down'}}",
++                            'exception.message': message,
++                            'exception.stacktrace': f'anthropic.RateLimitError: {message}',
+                             'exception.escaped': 'True',
+                         },
+                     }

@@ -2,7 +2,7 @@
 
 pkgbase=python-logfire
 pkgname=('python-logfire' 'python-logfire-api' 'python-logfire-sdk')
-pkgver=6.1.0
+pkgver=6.2.0
 pkgrel=1
 pkgdesc='Pydantic Logfire Python SDK and command-line interface'
 arch=('any')
@@ -19,7 +19,6 @@ depends=(
   'python-opentelemetry-semantic-conventions'
   'python-protobuf'
   'python-requests'
-  'python-rich'
   'python-typing_extensions'
 )
 makedepends=(
@@ -59,6 +58,7 @@ checkdepends=(
   'python-opentelemetry-instrumentation-aiohttp-client'
   'python-opentelemetry-instrumentation-aiohttp-server'
   'python-opentelemetry-instrumentation-asgi'
+  'python-opentelemetry-instrumentation-asyncio'
   'python-opentelemetry-instrumentation-asyncpg'
   'python-opentelemetry-instrumentation-aws-lambda'
   'python-opentelemetry-instrumentation-botocore'
@@ -66,6 +66,7 @@ checkdepends=(
   'python-opentelemetry-instrumentation-fastapi'
   'python-opentelemetry-instrumentation-flask'
   'python-opentelemetry-instrumentation-httpx'
+  'python-opentelemetry-instrumentation-logging'
   'python-opentelemetry-instrumentation-psycopg'
   'python-opentelemetry-instrumentation-psycopg2'
   'python-opentelemetry-instrumentation-pymongo'
@@ -74,6 +75,7 @@ checkdepends=(
   'python-opentelemetry-instrumentation-sqlite3'
   'python-opentelemetry-instrumentation-starlette'
   'python-opentelemetry-instrumentation-system-metrics'
+  'python-opentelemetry-instrumentation-urllib3'
   'python-opentelemetry-instrumentation-wsgi'
   'python-packaging'
   'python-pandas'
@@ -94,6 +96,7 @@ checkdepends=(
   'python-pytest-timeout'
   'python-pytest-xdist'
   'python-requests-mock'
+  'python-rich'
   'python-sqlalchemy'
   'python-sqlmodel'
   'python-starlette'
@@ -107,12 +110,18 @@ source=("git+https://github.com/pydantic/logfire.git#tag=v$pkgver"
         bundled-cli.patch
         sqlalchemy-tests.patch
         openai-error-tests.patch
-        monty-tests.patch)
-sha512sums=('603967fdded724def8873a33723531ca5a8771d927861f33328abc303893b0d9a77dec00989fef21ba00ded30baba15a91fac8218ff260d990120415378df6d1'
-            '5902f697fd15270940a942b625938cdf6608fdc33798cd2facf1d15352041411419996e9a92e25c2760ccb1876f4a2b86cdb6c52e83836fdc19c494149d17c92'
+        anthropic-error-tests.patch
+        monty-tests.patch
+        opentelemetry-logs.patch
+        opentelemetry-spans.patch)
+sha512sums=('b9ac3af54e78e0b397215cc839689a4d58afd0a98540aee751cd42f2cb6b47e901f7c3a415e5c1b61107f7ac2cf15645474811ee1bc9e7702b6908341afaf938'
+            'd83976f19e26709d3e19e5b8a1df521509d4ae9c0105b78af107f8584397c5cff16c8d37db58a1065d62360b606a990d394ac991feb37e7cb6d6077097471e57'
             'a0878ce73bcce449cbaa759efa8ba6a0e4d780853a9837a13c37accac08270e5467d06e235b5428182f43817076464f97a6e2062d781521efc428bb42aa73d62'
             '7eb2da3b9c8eb78a49a46e0c7057f0804dacd1d31d149bf87fa45a3b5fc632bc88cbddf342c10bd08128c044aff1da9e6071c6b4bc389dc3dedb6934c0a6637d'
-            '81f3388299ca2ece57e6cfda1494f57d67854ed5baeb31c4968be44785247488e4e7dcd83f1c02cf6ea06e2d68c9bd233ee6056c8893cc9a223837fb26261272')
+            'd08bae5c92767de061483d1b5390741c2ce9453ce43417e1dedaf10d2ccd3521c3c8cb5af42ea2c964cc2223636426fbfa8e6fc1e675399890fe0fedd510c2b4'
+            '81f3388299ca2ece57e6cfda1494f57d67854ed5baeb31c4968be44785247488e4e7dcd83f1c02cf6ea06e2d68c9bd233ee6056c8893cc9a223837fb26261272'
+            '12e08e6472054449bc13f981da4703be741929eab675cfc0f0c064ba8eeb169091747bcda9eb7b41eef4dcb06957267282a8cda768220bfcaa208b20d66331bd'
+            '5dcf4b712be668e60619b6b481797ee1ac0ae3af95da0bb90297a0813206557f7975229c86c1a0588c3a7cf038a36f87ea3b0cf34509b23ed90d9e4b1786a0fa')
 
 prepare() {
   cd logfire
@@ -124,9 +133,18 @@ prepare() {
   # Check the recorded OpenAI error against the exception raised by the installed SDK.
   # https://github.com/openai/openai-python/pull/4161
   patch -p1 -i "$srcdir/openai-error-tests.patch"
+  # Anthropic 2.17 uses the API error message in place of the response body.
+  # https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.17.0
+  patch -p1 -i "$srcdir/anthropic-error-tests.patch"
   # Monty 1.7 parents run spans to the propagated caller context.
   # https://github.com/pydantic/monty/pull/1398
   patch -p1 -i "$srcdir/monty-tests.patch"
+  # OpenTelemetry 1.46 removes SDK log internals and moves LoggingHandler to contrib.
+  # https://github.com/open-telemetry/opentelemetry-python/pull/5732
+  patch -p1 -i "$srcdir/opentelemetry-logs.patch"
+  # Preserve OpenTelemetry 1.46 span types and adapt integration tests to contrib 0.67.
+  # https://github.com/open-telemetry/opentelemetry-python/pull/5819
+  patch -p1 -i "$srcdir/opentelemetry-spans.patch"
 }
 
 build() {
@@ -145,7 +163,12 @@ check() {
 
   # Skip integrations with unpackaged dependencies.
   # The editable-install test requires a source install.
+  # Logfire's pytest plugin imports the three logs aliases deprecated in OpenTelemetry 1.46.
+  # https://github.com/open-telemetry/opentelemetry-python/pull/5733
   PATH="$PWD/test-env/bin:$PATH" test-env/bin/python -m pytest \
+    -W 'default:The opentelemetry._logs module is deprecated since version 1.46.0:DeprecationWarning' \
+    -W 'default:The opentelemetry.sdk._logs module is deprecated since version 1.46.0:DeprecationWarning' \
+    -W 'default:The opentelemetry.exporter.otlp.proto.http._log_exporter module is deprecated since version 1.46.0:DeprecationWarning' \
     --ignore=tests/otel_integrations/test_celery.py \
     --ignore=tests/otel_integrations/test_claude_agent_sdk.py \
     --ignore=tests/otel_integrations/test_dspy.py \
@@ -167,7 +190,7 @@ check() {
 
 package_python-logfire() {
   pkgdesc='Pydantic Logfire command-line interface'
-  depends=('python' 'python-logfire-sdk')
+  depends=('python' 'python-logfire-sdk' 'python-rich')
 
   cd logfire
   python -m installer --destdir="$pkgdir" logfire/dist/*.whl
@@ -189,15 +212,17 @@ package_python-logfire-sdk() {
   optdepends=(
     'python-anthropic: Anthropic instrumentation'
     'python-genai-prices: LLM usage cost calculation'
-    'python-httpx: query clients and gateway support'
+    'python-httpx: query clients'
     'python-loguru: Loguru logging integration'
     'python-mcp: MCP 1 instrumentation'
     'python-openai: OpenAI instrumentation'
     'python-opentelemetry-instrumentation-aiohttp-client: aiohttp client instrumentation'
     'python-opentelemetry-instrumentation-aiohttp-server: aiohttp server instrumentation'
     'python-opentelemetry-instrumentation-asgi: ASGI instrumentation'
+    'python-opentelemetry-instrumentation-asyncio: asyncio instrumentation'
     'python-opentelemetry-instrumentation-asyncpg: asyncpg instrumentation'
     'python-opentelemetry-instrumentation-aws-lambda: AWS Lambda instrumentation'
+    'python-opentelemetry-instrumentation-botocore: Boto3 and Botocore instrumentation'
     'python-opentelemetry-instrumentation-django: Django instrumentation'
     'python-opentelemetry-instrumentation-fastapi: FastAPI instrumentation'
     'python-opentelemetry-instrumentation-flask: Flask instrumentation'
@@ -210,15 +235,16 @@ package_python-logfire-sdk() {
     'python-opentelemetry-instrumentation-sqlite3: SQLite3 instrumentation'
     'python-opentelemetry-instrumentation-starlette: Starlette instrumentation'
     'python-opentelemetry-instrumentation-system-metrics: system metrics'
+    'python-opentelemetry-instrumentation-urllib3: urllib3 instrumentation'
     'python-opentelemetry-instrumentation-wsgi: WSGI instrumentation'
     'python-pyarrow: Arrow query results'
     'python-pydantic: Pydantic validation instrumentation'
     'python-pydantic-handlebars: managed variables and templates'
     'python-pydantic-monty-client: Monty instrumentation and Agent Sandboxes support'
     'python-pytest: pytest fixtures and instrumentation'
-    'python-starlette: gateway and ASGI forwarding support'
+    'python-rich: colored console output and Python CLI support'
+    'python-starlette: ASGI forwarding support'
     'python-structlog: structlog logging integration'
-    'uvicorn: gateway server'
   )
 
   cd logfire

@@ -1,0 +1,93 @@
+diff --git a/logfire-sdk/logfire/_internal/config.py b/logfire-sdk/logfire/_internal/config.py
+index 1d2efaf450b7e9cd934c55b73411eb494503b9a6..7bc5eeb77b9409e43a27f2b31a85e73438cc7b2f 100644
+--- a/logfire-sdk/logfire/_internal/config.py
++++ b/logfire-sdk/logfire/_internal/config.py
+@@ -33,8 +33,12 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
+ from opentelemetry.metrics import NoOpMeterProvider, set_meter_provider
+ from opentelemetry.propagate import get_global_textmap, set_global_textmap
+ from opentelemetry.sdk import resources as otel_resources
+-from opentelemetry.sdk._logs import Logger as SDKLogger, LoggerProvider as SDKLoggerProvider, LogRecordProcessor
+-from opentelemetry.sdk._logs._internal import SynchronousMultiLogRecordProcessor
++from opentelemetry.sdk._logs import (
++    Logger as SDKLogger,
++    LoggerProvider as SDKLoggerProvider,
++    LogRecordProcessor,
++    SynchronousMultiLogRecordProcessor,
++)
+ from opentelemetry.sdk._logs.export import BatchLogRecordProcessor, SimpleLogRecordProcessor
+ from opentelemetry.sdk.environment_variables import (
+     OTEL_EXPORTER_OTLP_ENDPOINT,
+diff --git a/logfire-sdk/logfire/_internal/exporters/otlp.py b/logfire-sdk/logfire/_internal/exporters/otlp.py
+index 82e3188dc2517104e10836cbfe1907ee089f028a..56e3b70599b1b736c51fd79bc58e8b5804084d42 100644
+--- a/logfire-sdk/logfire/_internal/exporters/otlp.py
++++ b/logfire-sdk/logfire/_internal/exporters/otlp.py
+@@ -19,7 +19,7 @@ from typing import Any, Protocol, cast
+ import requests.exceptions
+ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+ from opentelemetry.sdk._logs import ReadableLogRecord
+-from opentelemetry.sdk._logs._internal.export import LogRecordExportResult
++from opentelemetry.sdk._logs.export import LogRecordExportResult
+ from opentelemetry.sdk.resources import Resource
+ from opentelemetry.sdk.trace import ReadableSpan
+ from opentelemetry.sdk.trace.export import SpanExportResult
+diff --git a/logfire-sdk/logfire/_internal/exporters/test.py b/logfire-sdk/logfire/_internal/exporters/test.py
+index 57e2f9bc8a7d232186c5284888793e3fbcdab5b4..dae7cbd40324259243fd851de5b5d50c465945c5 100644
+--- a/logfire-sdk/logfire/_internal/exporters/test.py
++++ b/logfire-sdk/logfire/_internal/exporters/test.py
+@@ -13,8 +13,7 @@ from typing import Any, Never, cast
+ 
+ from opentelemetry import trace
+ from opentelemetry.sdk._logs import ReadableLogRecord
+-from opentelemetry.sdk._logs._internal.export import LogRecordExportResult
+-from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
++from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, LogRecordExportResult
+ from opentelemetry.sdk.trace import Event, ReadableSpan
+ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+ 
+diff --git a/tests/test_configure.py b/tests/test_configure.py
+index e0109b92f11ac2b73317ca775dba19bb1a032830..1cb01762808dff226a793187bfef02ba7c5c1095 100644
+--- a/tests/test_configure.py
++++ b/tests/test_configure.py
+@@ -38,8 +38,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
+ from opentelemetry.metrics import NoOpMeterProvider, get_meter_provider
+ from opentelemetry.propagate import get_global_textmap
+ from opentelemetry.propagators.composite import CompositePropagator
+-from opentelemetry.sdk._logs import LogRecordProcessor
+-from opentelemetry.sdk._logs._internal import SynchronousMultiLogRecordProcessor
++from opentelemetry.sdk._logs import LogRecordProcessor, SynchronousMultiLogRecordProcessor
+ from opentelemetry.sdk._logs.export import (
+     BatchLogRecordProcessor,
+     LogRecordExporter,
+diff --git a/tests/test_otel_logs.py b/tests/test_otel_logs.py
+index 8d48aa96d845b1ec4553b68b235721b5c441de17..43d25e174d5d7cc7ad36651855dabb237d281e8d 100644
+--- a/tests/test_otel_logs.py
++++ b/tests/test_otel_logs.py
+@@ -1,7 +1,6 @@
+ from __future__ import annotations
+ 
+ import logging
+-import warnings
+ from collections.abc import Sequence
+ from typing import Any, Never, cast
+ from unittest.mock import Mock
+@@ -12,7 +11,8 @@ from dirty_equals import IsPartialDict, IsStr
+ from inline_snapshot import snapshot
+ from opentelemetry._logs import Logger, LogRecord, SeverityNumber, get_logger, get_logger_provider
+ from opentelemetry.context import Context
+-from opentelemetry.sdk._logs import LoggingHandler, LogRecordProcessor, ReadableLogRecord, ReadWriteLogRecord
++from opentelemetry.instrumentation.logging.handler import LoggingHandler
++from opentelemetry.sdk._logs import LogRecordProcessor, ReadableLogRecord, ReadWriteLogRecord
+ from opentelemetry.sdk._logs.export import (
+     InMemoryLogRecordExporter,
+     LogRecordExporter,
+@@ -265,9 +265,7 @@ def test_otel_logging_handler_during_force_flush_does_not_deadlock(config_kwargs
+     config_kwargs['advanced'].log_record_processors = [ExportFailureProcessor()]
+     logfire.configure(**config_kwargs)
+ 
+-    with warnings.catch_warnings():
+-        warnings.simplefilter('ignore', DeprecationWarning)
+-        handler = LoggingHandler(logger_provider=get_logger_provider())
++    handler = LoggingHandler(logger_provider=get_logger_provider())
+ 
+     logger = logging.getLogger('opentelemetry.exporter.otlp.proto.http._log_exporter')
+     propagate = logger.propagate
