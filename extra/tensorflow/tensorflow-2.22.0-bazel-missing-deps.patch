@@ -1,0 +1,84 @@
+Bazel misses some transitive deps
+
+We need to add those targets.
+Really makes you think how upstream manages to build this huh.
+
+diff --git a/tensorflow/core/BUILD b/tensorflow/core/BUILD
+@@ -315,11 +315,14 @@
+         ":lib_internal",
+         "@com_google_absl//absl/container:inlined_vector",
+         "@com_google_absl//absl/functional:any_invocable",
++        "@com_google_absl//absl/status:status_macros",
+         "@com_google_absl//absl/status:statusor",
+         "@com_google_absl//absl/strings",
+         "@com_google_absl//absl/strings:cord",
+         "@com_google_absl//absl/types:optional",
+         "@tsl//tsl/platform:protobuf",
++        "@xla//xla/tsl/concurrency:executor",
++        "@xla//xla/tsl/lib/monitoring:label_array_utils",
+     ],
+ )
+ 
+@@ -1711,6 +1713,7 @@
+         ":framework_internal_headers_lib",
+         ":lib",
+         "@eigen_archive//:eigen3",
++        "@xla//xla/tsl/concurrency:executor",
+     ] + if_static(
+         extra_deps = [
+             ":framework_internal_impl",
+diff --git a/third_party/xla/xla/tsl/util/BUILD b/third_party/xla/xla/tsl/util/BUILD
+@@ -487,6 +487,7 @@
+     data = ["file_toc.h"],
+     deps = [
+         "//xla/tsl/platform:env",
++        "//xla/tsl/platform:env_impl",
+         "//xla/tsl/platform:errors",
+         "@com_google_absl//absl/container:flat_hash_map",
+         "@com_google_absl//absl/flags:flag",
+diff --git a/tensorflow/core/framework/BUILD b/tensorflow/core/framework/BUILD
+@@ -960,6 +960,7 @@
+     name = "kernel_shape_util",
+     srcs = ["kernel_shape_util.cc"],
+     hdrs = ["kernel_shape_util.h"],
++    alwayslink = 1,
+     deps = [
+         ":tensor",
+         ":tensor_shape",
+@@ -1129,6 +1130,7 @@
+         "full_type_util.h",
+     ],
+     visibility = ["//tensorflow:__subpackages__"],
++    alwayslink = 1,
+     deps = [
+         ":attr_value_proto_cc",
+         ":full_type_proto_cc",
+diff --git a/tensorflow/BUILD b/tensorflow/BUILD
+@@ -1200,6 +1200,7 @@
+         "//tensorflow/cc/saved_model:fingerprinting_impl",
+         "//tensorflow/cc/saved_model:loader_lite_impl",
+         "//tensorflow/cc/saved_model:metrics_impl",
++        "//tensorflow/cc/saved_model:singleprint_impl",
+         "//tensorflow/compiler/tf2tensorrt:op_converter_registry_impl",
+         "//tensorflow/core/common_runtime:core_cpu_impl",
+         "//tensorflow/core/common_runtime/gpu:gpu_runtime_impl",
+
+diff --git a/tensorflow/core/lib/wav/BUILD b/tensorflow/core/lib/wav/BUILD
+@@ -39,6 +39,7 @@
+         "wav_io.cc",
+     ],
+     hdrs = ["wav_io.h"],
++    alwayslink = 1,
+     deps = [
+         "//tensorflow/core/lib/core:coding",
+         "//tensorflow/core/lib/core:errors",
+
+diff --git a/third_party/xla/xla/tsl/lib/monitoring/BUILD b/third_party/xla/xla/tsl/lib/monitoring/BUILD
+@@ -261,6 +261,7 @@
+     name = "percentile_sampler",
+     srcs = ["percentile_sampler.cc"],
+     hdrs = ["percentile_sampler.h"],
++    alwayslink = 1,
+     deps = [
+         ":collection_registry",
+         ":label_array_utils",

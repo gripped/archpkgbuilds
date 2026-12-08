@@ -5,8 +5,8 @@
 
 pkgbase=tensorflow
 pkgname=(tensorflow tensorflow-opt tensorflow-cuda tensorflow-opt-cuda python-tensorflow python-tensorflow-opt python-tensorflow-cuda python-tensorflow-opt-cuda)
-pkgver=2.21.0
-_pkgver=2.21.0
+pkgver=2.22.0
+_pkgver=2.22.0
 _bazelver=7.7.0
 pkgrel=1
 # The following are hermetic versions of CUDA, CUDNN and NVSHMEM. Use the latest versions
@@ -16,7 +16,7 @@ pkgrel=1
 _cuda_ver=12.8.1
 _cudnn_ver=9.8.0
 _nvshmem_ver=3.2.5
-_ncclver=2.29.2
+_ncclver=2.30.7
 pkgdesc="Library for computation using data flow graphs for scalable machine learning"
 url="https://www.tensorflow.org/"
 license=(Apache-2.0)
@@ -30,19 +30,15 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/tensorflow/tensorflow/archi
         https://github.com/bazelbuild/bazel/releases/download/${_bazelver}/bazel_nojdk-${_bazelver}-linux-x86_64
         tensorflow-2.19.0-tf-runtime-workspace.patch
         tf-runtime-forward-decls.patch
-        tensorflow-2.19.0-matmul-it-unused-result.patch
         protobuf-deps.patch
-        tensorflow-2.20.0-python-3.14.patch
-        tensorflow-2.21.0-include-executor-bazel.patch
+        tensorflow-2.22.0-bazel-missing-deps.patch
 )
-sha512sums=('0bf30434cf0aa72f9ceda444e51cae76bd8af9b1cc38538060b5cae9365424e5610ee95a1c7ea225c6db6e461525b800d8302839a31fd034541863603001ffcf'
+sha512sums=('c964c55bff251a9cfff9e94af430c7d5f9d9003c66994214a1786157a7d2fe8f194ff81288a0e7b9eecc7b11371b1898ed68f8dad1cf4ccf1699cd2552ffb9d8'
             '206d9a1c98deba75435fe69597ce47dedfe3bb73b0af145245870516d9b2a534e49a8ece765cea5fe80cec57e254bc6655cdab0b194717a89976ed67d9330cf6'
-            '27a07c1f5ab3898e049717e3f56498577c62840416b425e582a308d22112c0341b26a69d419daa0f80fac5be53cee122122b1b8200fc885ae5f7346b8e3ecb10'
+            '58c5ff13178195b06f31b7ee498ba48155680c239187c5d2e257d100a5b316e4ce133a5c5e57f4397298b5d5f6c67baf909c81ddc7ce5524eb36c673ed798f97'
             'b3ac22ede074decdb751adbc8f0324f4b729ffb4927fddcc67250e2f2a2812d2ed6ff515ed98cb3eaf5c1e4b755d6b780f5515181b6f10f046dbaa91e0eb1964'
-            'e5856d277edcef6ab655e8b641f1ec8fe9823264221d687c9938bb00d5acee626a2a05b46cfd97fbad8551f270332ed09b73848bf9784137317fee47ad64c80e'
             'f4a16944bafc4f75df745163f09612aed12d6353eb5564c734197ae33b7b4e27ace77c50610f147a7ed623612b335385176c9c3f654db2011bbeeeedc63c0203'
-            'cfb1eced1f4b4534deddf14b73d45ae4f8104264ccada1a8854e0dbf7ef2a2f28e67930348211541630a102994ad258d55804359448d225863c4bd5c8762fff1'
-            'f8358d53ec77d73809435b2352eecf69889362c561c2c4edebd0411cbf17c3d262b28749ab7c253b93a533cfe7e95ee82d329de41bd88a612640d1590b1d1c9d')
+            '8d9641948bf548d27bf64dfef863ad875053cecd6b019a8b88e9eae6a7b99407d87112e1d22feebaacf2bdb6def0a9ad3f86841f1e92222d9282bd8539f869fc')
 
 # consolidate common dependencies to prevent mishaps
 _common_py_depends=(python-termcolor python-astor python-gast python-numpy python-protobuf absl-py
@@ -87,15 +83,9 @@ prepare() {
   export PATH="${srcdir}/bazel:$PATH"
   bazel --version
 
-  # Custom patch for python 3.14 support
-  patch -Np1 -i ../tensorflow-2.20.0-python-3.14.patch -d tensorflow-${_pkgver}
-
   # Custom patch for the @tf_runtime external dependency
   patch -Np1 -i ../tensorflow-2.19.0-tf-runtime-workspace.patch -d tensorflow-${_pkgver}
   cp tf-runtime-forward-decls.patch tensorflow-${_pkgver}/third_party/tf_runtime/forward_decls.patch
-
-  # Custom patch for error: ignoring return value of function declared with 'nodiscard' attribute [-Werror,-Wunused-result]
-  patch -Np1 -i ../tensorflow-2.19.0-matmul-it-unused-result.patch -d tensorflow-${_pkgver}
 
   # Get rid of hardcoded versions. Not like we ever cared about what upstream
   # thinks about which versions should be used anyway. ;) (FS#68772)
@@ -125,7 +115,7 @@ prepare() {
   # https://gitlab.archlinux.org/archlinux/packaging/packages/tensorflow/-/issues/24#note_334439
   patch -Np1 -i ../protobuf-deps.patch -d tensorflow-${_pkgver}
 
-  patch -Np1 -i ../tensorflow-2.21.0-include-executor-bazel.patch -d tensorflow-${_pkgver}
+  patch -Np1 -i ../tensorflow-2.22.0-bazel-missing-deps.patch -d tensorflow-${_pkgver}
 
   cp -r tensorflow-${_pkgver} tensorflow-${_pkgver}-opt
   cp -r tensorflow-${_pkgver} tensorflow-${_pkgver}-cuda
