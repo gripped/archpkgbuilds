@@ -2,7 +2,7 @@
 
 pkgname=showtime
 pkgver=50.1.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Video player for GNOME'
 arch=(any)
 url='https://apps.gnome.org/Showtime/'
@@ -17,6 +17,7 @@ depends=(
   gst-plugins-base-libs
   gst-plugins-good
   gst-plugin-gtk4
+  gst-python
   gstreamer
   gtk4
   hicolor-icon-theme
@@ -38,14 +39,44 @@ optdepends=(
 source=(
   # Showtime tags use SSH signatures which makepkg doesn't understand
   "git+https://gitlab.gnome.org/GNOME/showtime.git#tag=${pkgver/[a-z]/.&}"
+  showtime-new-window.patch
+  showtime-multiple-open.patch
+  showtime-subsequent-playback.patch
+  showtime-fullscreen-control.patch
+  showtime-double-click.patch
 )
-b2sums=('a28fd86362ac4f8ffee58cea4bd4c72bee60a9b32fcd984886de628ed60897ea5e6b82f1d67bfda70c3d3e5fb899a5bfe458d268a8af8f0090019bde66118c92')
+b2sums=('a28fd86362ac4f8ffee58cea4bd4c72bee60a9b32fcd984886de628ed60897ea5e6b82f1d67bfda70c3d3e5fb899a5bfe458d268a8af8f0090019bde66118c92'
+        '27df8582f818e2de2ad090ac0fbf096e3e8e052477b30e1b15bfab590a4a6876d5bffa15344e338af6bec265ebf6487a19c3cd61403f66f2ce2414bf04cf8cd5'
+        'c363ff55f78975318de7d599f33b9a60757f4814bcbaf4426c77958928085cb0face37f4629345ced7013f2ef8a38b68a70cafa643f539c2eb7fc0fc7f1a9023'
+        'd8dc6fa765be05c5bab0debe98fecc2df71a622648b0799eaadc0e0edcfca33460f1f095f3305672edf132d2871284e1522cc1c82e60ca00c6d942c1febf0295'
+        'af215e406e6723026f40650a8d5d18f4d93250bd8efff55d7cdee2f773bd95968eae0d6ba0a985d15ec537351f13f96f0b08ab6b0f63cfe4a1c3da85e9bc4d51'
+        '95b23a8bc841ef75cccfa283f0421323f834b1250b78ae2dbc23959293148563e42d7173f1202b7197c747a4f43c5336ce49873986714510b74ee4a3a30a9ede')
 validpgpkeys=(
   E7F8575DF41BB394502E2AB50EDDDE9A9B3384C3 # kramo <contact@kramo.page>
 )
 
 prepare() {
   cd $pkgname
+
+  # Always open a new window on activation
+  # https://gitlab.gnome.org/GNOME/showtime/-/merge_requests/132
+  git apply -3 ../showtime-new-window.patch
+
+  # Only autoplay when opening a single video
+  # https://gitlab.gnome.org/GNOME/showtime/-/merge_requests/131
+  git apply -3 ../showtime-multiple-open.patch
+
+  # Fix playback of subsequently opened files
+  # https://gitlab.gnome.org/GNOME/showtime/-/merge_requests/135
+  git apply -3 ../showtime-subsequent-playback.patch
+
+  # Hide window controls on full screen
+  # https://gitlab.gnome.org/GNOME/showtime/-/merge_requests/97
+  git apply -3 ../showtime-fullscreen-control.patch
+
+  # Fix double-click handling on the video page
+  # https://gitlab.gnome.org/GNOME/showtime/-/merge_requests/134
+  git apply -3 ../showtime-double-click.patch
 }
 
 build() {
