@@ -17,7 +17,7 @@ pkgname=(
 )
 pkgver=1.29.0
 _pkgdesc='Cross-platform, high performance scoring engine for ML models'
-pkgrel=3
+pkgrel=4
 arch=('x86_64')
 url='https://github.com/microsoft/onnxruntime'
 license=('MIT')
@@ -49,7 +49,9 @@ _re2_ver=2024-07-02
 _flatbuffers_ver=23.5.26
 _cutlass_ver=4.4.2
 _onnx_ver=1.22.0
-source=("git+https://github.com/microsoft/onnxruntime#tag=v${pkgver}"
+# TODO: Switch back to git+https://github.com/microsoft/onnxruntime once repo
+# is back online.
+source=("git+https://gitlab.archlinux.org/archlinux/packaging/upstream/onnxruntime#tag=v${pkgver}"
         "${pkgbase}-abseil-cpp-${_abseil_ver}.tar.gz::https://github.com/abseil/abseil-cpp/archive/refs/tags/${_abseil_ver}.tar.gz"
         "${pkgbase}-tensorboard-${_tensorboard_ver}.tar.gz::https://github.com/tensorflow/tensorboard/archive/${_tensorboard_ver}.tar.gz"
         "${pkgbase}-re2-${_re2_ver}.tar.gz::https://github.com/google/re2/archive/refs/tags/${_re2_ver}.tar.gz"
@@ -122,6 +124,11 @@ prepare() {
   # contrib_ops/cuda/llm/moe_gemm/) but left sharded_moe.{h,cc} #including it,
   # breaking the build whenever NCCL is enabled. See upstream issue.
   patch -p1 -i "${srcdir}/${pkgbase}-drop-sharded-moe.patch"
+
+  # microsoft-gsl 5.x uses SameMajorVersion, so onnxruntime's request for 4.0
+  # rejects it and silently falls back to FetchContent (impossible offline).
+  sed -i 's/FIND_PACKAGE_ARGS 4.0 NAMES Microsoft.GSL/FIND_PACKAGE_ARGS 5.0 REQUIRED NAMES Microsoft.GSL/' \
+    cmake/external/onnxruntime_external_deps.cmake
 
   # Fix abseil member alias template parse/instantiation errors with the
   # CUDA 13.3 host front-end and recent GCC. Hoists IfRRef<...>::AddPtr<...>
