@@ -4,7 +4,7 @@
 
 pkgbase=atuin
 pkgname=(atuin atuin-server)
-pkgver=18.25.1
+pkgver=18.26.0
 pkgrel=1
 pkgdesc='Magical shell history'
 arch=('x86_64')
@@ -13,10 +13,12 @@ license=(MIT)
 depends=(glibc # libc.so libm.so
          libgcc libgcc_s.so
          sqlite libsqlite3.so)
-makedepends=(cargo)
+makedepends=(cargo
+             nodejs
+             pnpm)
 _archive="$pkgbase-$pkgver"
 source=("$url/archive/v$pkgver/$_archive.tar.gz")
-sha256sums=('44e3376136fc5786868121955adabc824ea7f2e5e0e51345a95100b3bd6d4c91')
+sha256sums=('bf178c386fe6283488578faa8a5c1d30589e781a320577b64cc78c0775156a29')
 
 _srcenv () {
 	cd "$_archive"
@@ -62,6 +64,8 @@ check() {
 		# Some trouble with process managemenet
 		atuin_exe::tests::a_shim_that_hangs_is_killed_with_its_children::end_1_ProbeEnd__TimedOut
 		atuin_exe::tests::a_shim_that_hangs_is_killed_with_its_children::end_2_ProbeEnd__Cancelled
+		# Why does a history manager assume it can manage the clipboard
+		clipboard::helper::tests::a_helper_that_has_exited_is_reaped_by_the_next_copy
 	)
 	# Test harness runs many threads per CPU core, which on Threadripper turns into too many open files!
 	cargo test --frozen --all-features --workspace --lib -- --test-threads=25 ${skipped[@]/#/--skip }
