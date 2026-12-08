@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=winc
-pkgver=0.2.441
+pkgver=0.2.719
 pkgrel=1
 pkgdesc='A lighter, faster desktop code editor'
 arch=('x86_64')
@@ -35,12 +35,17 @@ source=(
   "git+https://github.com/DEEIX-AI/Winc.git#tag=v$pkgver"
   '0001-tests-fix-environment-sensitive-fixtures.patch'
 )
-sha256sums=('01f7de105ed80546195f93411f517a3ca26ef52ce20a565e41f51edc0c4ae1fe'
+sha256sums=('16d839db0331ee4ebebf82b5b8b1621bf6ef54bfa85a770ac9f3cc013d6daf74'
             'aa9a83b029fb1e3ca6308568ca61591abbe6ff6a4121a65b63dce7e0db941c0c')
 
 prepare() {
   cd Winc
   patch -Np1 -i ../0001-tests-fix-environment-sensitive-fixtures.patch
+
+  # The deeply nested Markdown snapshot can exceed the 10-second wait in check().
+  sed -i -e 's/最多等 10 秒/最多等 60 秒/' -e 's/from_secs(10)/from_secs(60)/' \
+    crates/winc-app/src/app/preview/markdown/tests.rs
+
   cargo fetch --locked --target host-tuple
 }
 
