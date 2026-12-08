@@ -2,7 +2,7 @@
 # Contributor: Jamison Lahman <jamison+aur@lahman.dev>
 
 pkgname=prek
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc="Better 'pre-commit', re-engineered in Rust"
 arch=('x86_64')
@@ -21,6 +21,7 @@ checkdepends=(
   cargo-nextest
   composer
   dart
+  go
   julia
   lua
   luarocks
@@ -38,7 +39,7 @@ options=(
 source=(
   "git+$url.git#tag=v${pkgver}"
 )
-b2sums=('ca33f1fdbf376a3653c2504fb44fe2c5db1fda695dc976447cf22141aed310c079817b4d8130fd8c2a71afa5f1773896e5e5ca3e0db5830909900f56cd299f39')
+b2sums=('973dade857fff236a5c80041532a6c45431402fbcb7687e636493ba9a939fa916857e3e24ba9b89741fe665f80c60d715a70b1589d58625285a8a715aa236d63')
 
 prepare() {
   cd ${pkgname}
@@ -63,6 +64,7 @@ check() {
   # need base >= 4.19 (GHC >= 9.8) and a pre-populated Cabal package index.
   # Lua and Ruby snapshots hard-code 5.4 and 3.4, respectively.
   # Hiding system Node removes /usr/bin from PATH, also hiding Git on Arch.
+  # The unavailable Ruby snapshot depends on the live rv-ruby release API.
   cargo nextest run --locked --workspace --no-fail-fast -- \
     --skip check_signed_commit_hook_verifies_ssh_signatures \
     --skip coursier::additional_dependencies \
@@ -77,7 +79,8 @@ check() {
     --skip haskell::remote_hook \
     --skip lua::lua_environment \
     --skip node::additional_dependencies_without_system_node \
-    --skip ruby::language_version_default
+    --skip ruby::language_version_default \
+    --skip ruby::specific_ruby_unavailable
 }
 
 package() {
