@@ -9,7 +9,7 @@ pkgname=("${pkgbase}" "${pkgbase}-opt" "${pkgbase}-cuda" "${pkgbase}-opt-cuda" "
 # When updating pytorch, also check the compatibility table for torchvision
 # https://github.com/pytorch/vision?tab=readme-ov-file#installation
 pkgver=2.15.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Tensors and Dynamic neural networks in Python with strong GPU acceleration'
 arch=('x86_64')
 url="https://pytorch.org"
@@ -63,6 +63,7 @@ makedepends=(
   python-build
   python-installer
   python-setuptools
+  python-six
   python-triton
   python-yaml
   rocm-hip-sdk
@@ -321,12 +322,11 @@ _prepare() {
 
   export ROCM_PATH=/opt/rocm
   export HIP_ROOT_DIR=/opt/rocm
-  # gfx950 lacks support for 128 bit atomics
-  export PYTORCH_ROCM_ARCH="$(rocm-supported-gfx -e gfx950)"
-  # Composable kernels is not supported for all architectures.
-  # https://github.com/pytorch/pytorch/issues/150187
+  # gfx950 lacks support for 128 bit atomics.
+  # gfx9-generic does not cover gfx908 and gfx90a.
+  export PYTORCH_ROCM_ARCH="$(rocm-supported-gfx -e gfx950);gfx908;gfx90a"
+  # The CK pin of 2.15.0 lacks gfx9-generic and gfx117x; fixed by #201113 in 2.16
   export USE_ROCM_CK_GEMM=OFF
-  export USE_ROCM_CK_SDPA=OFF
   export USE_FBGEMM_GENAI=OFF
 
   # Compile source code for supported GPU archs in parallel (but using too many jobs is not helpful)
@@ -431,6 +431,8 @@ build() {
   export CXXFLAGS="${CXXFLAGS/-Werror=format-security/}"
   # Prepare oneAPI compilers and libaries
   source /opt/intel/oneapi/setvars.sh
+  # FindXCCL of torch-xpu-ops searches only below CCL_ROOT
+  export CCL_ROOT=/usr
 
   cd "${srcdir}/${_pkgname}-xpu"
   echo "Building with xpu and without non-x86-64 optimizations"
@@ -473,6 +475,7 @@ _package() {
   # Clean up duplicates with Arch packages
   rm -vrf $(ls -d "${pkgdir}"/usr/include/* | grep -v "/ATen$\|/caffe2$\|/c10$\|/torch$\|/tensorpipe$")
   rm -f "${pkgdir}"/usr/lib/libaotriton_v2.so*
+  rm -rf "${pkgdir}/${pytorchpath}"/lib/aotriton.images
 
   # Python module is hardcoded so look there at runtime
   ln -s /usr/include "${pkgdir}/${pytorchpath}/include"
