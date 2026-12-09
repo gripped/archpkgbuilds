@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-langsmith
-pkgver=0.16.2
+pkgver=0.16.3
 pkgrel=1
 pkgdesc="Client library to connect to the LangSmith Observability and Evaluation Platform"
 arch=('any')
@@ -42,6 +42,7 @@ checkdepends=(
   'python-httpx'
   'python-httpx-aiohttp'
   'python-langchain-core'
+  'python-mcp'
   'python-multipart'
   'python-openai'
   'python-opentelemetry-api'
@@ -63,6 +64,7 @@ checkdepends=(
 optdepends=(
   'python-httpx-aiohttp: aiohttp HTTP backend'
   'python-langchain-core: LangChain runnable integration support'
+  'python-mcp: MCP client and server tracing support'
   'python-cachetools: LiveKit and Pipecat tracing support'
   'python-pytest: LangSmith pytest plugin support'
   'python-rich: enhanced pytest output support'
@@ -72,7 +74,7 @@ optdepends=(
   'python-opentelemetry-exporter-otlp-proto-http: OpenTelemetry export support'
 )
 source=("git+https://github.com/langchain-ai/langsmith-python.git#tag=v$pkgver")
-sha512sums=('d4ccf66681168355c13a9bdcd715cd7e662c167c5a90da715de3142e44c04d8a76bcf01a0393611c03c183127e47cc2b6ed90873aa4128e6bfd24f936b1cc0a5')
+sha512sums=('7f0745667d6b3821f5cb467a944879a4dc197deee896b60bd143f556930849b3aea904485c52b7961fb638c8a222ba4bfd7852cb88d65601d394c970560855b7')
 
 prepare() {
   cd langsmith-python
@@ -95,6 +97,10 @@ prepare() {
 
   # Snapshot VCR pools before teardown; background uploads can add pools.
   sed -i 's/self\._connection_pool_to_connections\.items()/self._connection_pool_to_connections.copy().items()/' conftest.py
+
+  # Clear the replica test's cached endpoints after it restores the environment.
+  sed -i '/^        session_names = \[call.kwargs\["session_name"\]/i\        ls_utils.get_env_var.cache_clear()' \
+    tests/unit_tests/test_replica_endpoints.py
 
   # Background /info retries from these tests leak warnings into later tests.
   sed -i \
