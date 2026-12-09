@@ -2,58 +2,48 @@
 # Contributor: Jonas Geiler <aur@jonasgeiler.com>
 # Contributor: SoftExpert <softexpert at gmail dot com>
 
-pkgname=yaak
+pkgbase=yaak
+pkgname=('yaak' 'yaak-cli')
 _appid=app.yaak.Yaak
 _appname=yaak-app-client
 pkgver=2026.9.1
-pkgrel=2
+pkgrel=3
 pkgdesc='A fast, secure, and offline API client'
 arch=('x86_64')
 url='https://yaak.app/'
 license=('MIT')
-depends=(
+makedepends=(
     'cairo'
+    'cargo'
     'dbus'
     'fontconfig'
     'gdk-pixbuf2'
+    'git'
     'glib2'
-    'glibc'
     'gtk3'
-    'hicolor-icon-theme'
-    'libgcc'
+    'imagemagick'
     'libgit2'
     'libsoup3'
+    'nodejs'
+    'npm'
     'openssl'
+    'protobuf'
+    'rust-wasm'
     'sqlite'
+    'wasm-bindgen'
+    'wasm-pack'
     'webkit2gtk-4.1'
     'zstd'
-    # Use system packages
-    'nodejs'
-    'protobuf'
-)
-makedepends=(
-    'appmenu-gtk-module'   # Tauri
-    'cargo'                # Rust dependencies & Tauri build
-    'git'                  # Web build
-    'imagemagick'          # Icon
-    'libappindicator-gtk3' # Tauri
-    'librsvg'              # Tauri
-    'npm'                  # Node dependencies & web build
-    'rust-wasm'            # Yaak
-    'wasm-pack'            # Yaak
-)
-optdepends=(
-    'yaak-cli: CLI management paired with AI agents'
 )
 options=("!lto") # https://gitlab.archlinux.org/archlinux/packaging/packages/pacman/-/issues/20
-provides=("yaak-app" "yaak-app-client")
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/mountain-loop/yaak/archive/refs/tags/v${pkgver}.tar.gz"
+source=("${pkgbase}-${pkgver}.tar.gz::https://github.com/mountain-loop/yaak/archive/refs/tags/v${pkgver}.tar.gz"
         "${_appid}.desktop")
 sha256sums=('a7fff3d9dff0c4c3f3ae0c1e801829a7f1f66ef3970c049733b5052025ce6867'
-            '228dc02b9ffecef06195e67d5d7d70b1fd64546682ced382cb448f35039997f8')
+            '9444b0a98a99321b84806d61a3a3d1e87aa195de3f3ddb82acaead5ff6fb75e3')
 
 _setup_env() {
     export YAAK_VERSION="${pkgver}"
+    export YAAK_CLI_VERSION="${pkgver}"
     export CI=true
 
     # Used for dynamic linking
@@ -62,12 +52,13 @@ _setup_env() {
     export OPENSSL_NO_VENDOR=1
     export ZSTD_SYS_USE_PKG_CONFIG=1
 
+    export CARGO_NET_OFFLINE=true
     export CARGO_PROFILE_RELEASE_LTO=true
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 }
 
 prepare() {
-    cd "${pkgname}-${pkgver}"
+    cd "${pkgbase}-${pkgver}"
 
     # Avoid downloading Node.js and Protoc
     echo "console.log('Skipped NodeJS download for Arch Linux');" > scripts/vendor-node.cjs
@@ -80,17 +71,27 @@ prepare() {
     mkdir -p crates-tauri/${_appname}/vendored/protoc/include/google
     ln -sf "/usr/include/google/protobuf" "crates-tauri/${_appname}/vendored/protoc/include/google/protobuf"
 
+    # Use system wasm-bindgen-cli
+    local _wasm_bindgen_ver
+    _wasm_bindgen_ver="$(wasm-bindgen --version | awk '{print $2}')"
+    sed -i "s/wasm-bindgen = { version = \"[^\"]*\"/wasm-bindgen = { version = \"=${_wasm_bindgen_ver}\"/" crates/yaak-templates/Cargo.toml
+    cargo update -p wasm-bindgen -p js-sys -p web-sys -p wasm-bindgen-futures
+
     npm ci
+    # Do not pass --target: wasm-pack runs `cargo metadata` for all targets
+    cargo fetch --locked
 }
 
 build() {
-    cd "${pkgname}-${pkgver}"
+    cd "${pkgbase}-${pkgver}"
     _setup_env
 
     npm run replace-version
     pushd crates-tauri/${_appname}
-    npx tauri build
+    npx --no-install tauri build --no-bundle -- --frozen
     popd
+
+    cargo build --frozen --release -p yaak-cli
 
     local _icon_src="crates-tauri/${_appname}/icons/icon.png"
     mkdir -p "${srcdir}/icons-build"
@@ -100,24 +101,50 @@ build() {
 }
 
 check() {
-    cd "${pkgname}-${pkgver}"
+    cd "${pkgbase}-${pkgver}"
     _setup_env
 
     npm test
     cargo test --frozen -p ${_appname} --features wry
+    cargo test --frozen -p yaak-cli
 }
 
-package() {
-    cd "${pkgname}-${pkgver}"
+package_yaak() {
+    depends=(
+        'cairo'
+        'dbus'
+        'fontconfig'
+        'gdk-pixbuf2'
+        'glib2'
+        'glibc'
+        'gtk3'
+        'hicolor-icon-theme'
+        'libgcc'
+        'libgit2'
+        'libsoup3'
+        'openssl'
+        'sqlite'
+        'webkit2gtk-4.1'
+        'zstd'
+        # Use system packages
+        'nodejs'
+        'protobuf'
+    )
+    optdepends=(
+        'yaak-cli: CLI management paired with AI agents'
+    )
+    provides=('yaak-app' 'yaak-app-client')
+
+    cd "${pkgbase}-${pkgver}"
 
     install -Dm755 "target/release/${_appname}" -t "${pkgdir}/usr/bin"
 
     mkdir -p "${pkgdir}/usr/lib/${pkgname}/"
-    cp -r "crates-tauri/${_appname}/static" "${pkgdir}/usr/lib/${pkgname}/"
+    cp -a --no-preserve=ownership "crates-tauri/${_appname}/static" "${pkgdir}/usr/lib/${pkgname}/"
 
     mkdir -p "${pkgdir}/usr/lib/${pkgname}/vendored"
-    cp -r "crates-tauri/${_appname}/vendored/plugins" "${pkgdir}/usr/lib/${pkgname}/vendored/"
-    cp -r "crates-tauri/${_appname}/vendored/plugin-runtime" "${pkgdir}/usr/lib/${pkgname}/vendored/"
+    cp -a --no-preserve=ownership "crates-tauri/${_appname}/vendored/plugins" "${pkgdir}/usr/lib/${pkgname}/vendored/"
+    cp -a --no-preserve=ownership "crates-tauri/${_appname}/vendored/plugin-runtime" "${pkgdir}/usr/lib/${pkgname}/vendored/"
 
     mkdir -p "${pkgdir}/usr/lib/${pkgname}/vendored/node"
     ln -sf "/usr/bin/node" "${pkgdir}/usr/lib/${pkgname}/vendored/node/yaaknode"
@@ -135,5 +162,23 @@ package() {
 
     install -Dm644 "${srcdir}/${_appid}.desktop" -t "${pkgdir}/usr/share/applications"
 
+    install -Dm644 "LICENSE" -t "${pkgdir}/usr/share/licenses/${pkgname}"
+}
+
+package_yaak-cli() {
+    pkgdesc+=' - CLI'
+    depends=(
+        'dbus'
+        'glibc'
+        'libgcc'
+        'nodejs'
+        'openssl'
+        'sqlite'
+        'zstd'
+    )
+
+    cd "${pkgbase}-${pkgver}"
+
+    install -Dm755 "target/release/yaak" -t "${pkgdir}/usr/bin"
     install -Dm644 "LICENSE" -t "${pkgdir}/usr/share/licenses/${pkgname}"
 }
