@@ -3,7 +3,7 @@
 pkgname=libcrypto-awslc
 _pkgname=aws-lc
 pkgver=5.16.0
-pkgrel=1
+pkgrel=2
 pkgdesc='General-purpose cryptographic library maintained by the AWS Cryptography team'
 url='https://github.com/aws/aws-lc'
 arch=('x86_64')
@@ -27,9 +27,11 @@ source=("${_pkgname}-${pkgver}.tar.gz::https://github.com/aws/aws-lc/archive/ref
 sha256sums=('6afc782dc7434ec3fff20d4d725e8980fdadb028924f3bc5771874d823eb54bb')
 b2sums=('7c01d753eebc58e3f3a460a1686fa108e10d34a0389f4ca39c400461524c35b4917a0471e697843cae8dff1b797e07d03863fe9c4b2ca8e4267b4905d4cb1764')
 
-prepare() {
-  cd "${_pkgname}-${pkgver}"
-  cmake -GNinja -B build \
+run_cmake() {
+  # We need to call cmake twice due to BORINGSSL_PREFIX requirements
+  build_dir="${1}"
+  shift
+  cmake -GNinja -B "${build_dir}" \
     -DCMAKE_BUILD_TYPE=None \
     -DBUILD_SHARED_LIBS=ON \
     -DGENERATE_RUST_BINDINGS=ON \
@@ -38,11 +40,32 @@ prepare() {
     -DBUILD_LIBSSL=OFF \
     -DBUILD_TOOL=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_SHARED_LINKER_FLAGS="${LDFLAGS}"
+    -DCMAKE_SHARED_LINKER_FLAGS="${LDFLAGS}" \
+    "$@"
+}
+
+prepare() {
+  cd "${_pkgname}-${pkgver}"
+  # Prepare for BORINGSSL_PREFIX
+  run_cmake build-unprefixed \
+    -DBUILD_SHARED_LIBS=OFF
 }
 
 build() {
   cd "${_pkgname}-${pkgver}"
+  ninja -C build-unprefixed
+
+  # Setup BORINGSSL_PREFIX
+  echo Generating awslc symbol list
+  go run util/read_symbols.go \
+    build-unprefixed/crypto/libcrypto-awslc.a \
+    > aws-lc-symbols.txt
+  run_cmake build \
+    -DBUILD_SHARED_LIBS=ON \
+    -DENABLE_SYMBOL_VERSIONING=OFF \
+    -DBORINGSSL_PREFIX=aws_lc \
+    -DBORINGSSL_PREFIX_SYMBOLS="$PWD/aws-lc-symbols.txt" \
+
   ninja -C build
 }
 
