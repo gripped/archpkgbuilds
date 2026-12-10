@@ -21,7 +21,7 @@ _system_clang=1
 # Check the CRUBIT_REVISION found in tools/rust/update_rust.py
 # and keep in sync with the chromium PKGBUILD
 _crubit_rev=d757594f6f7ac27c0cf9c8ea63d9136f8e1f77ae
-pkgrel=1
+pkgrel=2
 pkgdesc="Chromium Embedded Framework (CEF), simple framework for embedding Chromium-based browsers in other applications"
 arch=('x86_64')
 url="https://chromiumembedded.github.io/cef"
@@ -241,27 +241,26 @@ prepare() {
   # CEF: Override clang_exe to use system clang
   echo 'clang_exe = "clang"' >>cef/tools/clang_util.py
 
+  local _goarch="$(go env GOARCH)"
   # Link to system tools required by the build
   mkdir -p \
     third_party/node/linux/node-linux-x64/bin \
     third_party/node/linux/node-linux-arm64/bin \
     third_party/jdk/current/bin \
     third_party/rust-toolchain/bin \
-    third_party/dawn/tools/golang/linux-amd64/bin \
-    third_party/dawn/tools/golang/linux-arm64/bin \
+    third_party/dawn/tools/golang/linux-${_goarch}/bin \
     third_party/rust-toolchain/crubit/lib/third_party/
 
   ln -s /usr/bin/node third_party/node/linux/node-linux-x64/bin/
   ln -s /usr/bin/node third_party/node/linux/node-linux-arm64/bin/
   ln -s /usr/bin/java third_party/jdk/current/bin/
   ln -s /usr/bin/rustc third_party/rust-toolchain/bin/
-  ln -s /usr/bin/go third_party/dawn/tools/golang/linux-amd64/bin/
-  ln -s /usr/bin/go third_party/dawn/tools/golang/linux-arm64/bin/
+  ln -s /usr/bin/go third_party/dawn/tools/golang/linux-${_goarch}/bin/
   ln -s "$srcdir/crubit" third_party/rust-toolchain/crubit/lib/third_party/crubit
 
-  # remove x86_64 binary and use our own
-  rm -f third_party/gperf/cipd/bin/gperf
-  ln -s /usr/bin/gperf third_party/gperf/cipd/bin/
+  # replace precompiled upstream binaries with our own
+  ln -sf /usr/bin/gperf third_party/gperf/cipd/bin/
+  ln -sf /usr/bin/gn buildtools/linux64/
 
   rm -rf third_party/devtools-frontend/src/node_modules/esbuild/
   mkdir -p third_party/devtools-frontend/src/node_modules
