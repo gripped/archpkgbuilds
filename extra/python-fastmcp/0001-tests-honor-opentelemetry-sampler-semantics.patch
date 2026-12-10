@@ -1,0 +1,66 @@
+diff --git a/tests/telemetry/test_span_attributes.py b/tests/telemetry/test_span_attributes.py
+index 76ce94d..d1d719f 100644
+--- a/tests/telemetry/test_span_attributes.py
++++ b/tests/telemetry/test_span_attributes.py
+@@ -109,14 +109,7 @@ class AttributeAddingSampler(Sampler):
+ 
+ 
+ class FilteringSampler(Sampler):
+-    """Discards every attribute it receives and substitutes its own.
+-
+-    Mirrors a real-world sampler that strips component names or resource
+-    URIs for privacy or cardinality control by returning a `SamplingResult`
+-    with only its own attribute, ignoring what it was handed entirely. None
+-    of FastMCP's attributes may survive on the span, and the restore helper
+-    must not reintroduce them — that would defeat the filter.
+-    """
++    """Returns a sampling result containing only its own attribute."""
+ 
+     def should_sample(
+         self,
+@@ -374,19 +367,9 @@ def test_filtered_attributes_are_not_restored(
+     monkeypatch: pytest.MonkeyPatch,
+     span_factory: Callable[[], AbstractContextManager[APISpan]],
+     span_name: str,
+-    expected_attrs: dict[str, object],
++    expected_attrs: dict[str, otel_types.AttributeValue],
+ ) -> None:
+-    """Regression: a sampler that intentionally supplies only its own
+-    attributes (e.g. to strip component names or resource URIs for privacy
+-    or cardinality control) must not have FastMCP's attributes restored.
+-
+-    A gate keyed off "none of our keys are present" can't tell this apart
+-    from a bare non-forwarding sampler — both leave none of FastMCP's keys
+-    on the span — so it would restore everything and defeat the filter. The
+-    fix keys off the span having no attributes at all: a filtering sampler
+-    leaves the span non-empty (its own attribute is there), which a bare
+-    non-forwarding sampler never does.
+-    """
++    """FastMCP preserves the attributes selected by the SDK and sampler."""
+     exporter = InMemorySpanExporter()
+     provider = TracerProvider(sampler=FilteringSampler())
+     provider.add_span_processor(SimpleSpanProcessor(exporter))
+@@ -394,16 +377,16 @@ def test_filtered_attributes_are_not_restored(
+     monkeypatch.setattr("fastmcp.client.telemetry.get_tracer", lambda: tracer)
+     monkeypatch.setattr("fastmcp.server.telemetry.get_tracer", lambda: tracer)
+ 
++    # OpenTelemetry 1.46 merges the input attributes with the sampler result.
++    with tracer.start_as_current_span(span_name, attributes=expected_attrs):
++        pass
+     with span_factory():
+         pass
+ 
+-    spans = [s for s in exporter.get_finished_spans() if s.name == span_name]
+-    assert len(spans) == 1
+-    attrs = dict(spans[0].attributes or {})
+-
+-    assert attrs == {"sampling.policy": "filtered"}
+-    for key in expected_attrs:
+-        assert key not in attrs
++    baseline, actual = [s for s in exporter.get_finished_spans() if s.name == span_name]
++    baseline_attrs = dict(baseline.attributes or {})
++    assert baseline_attrs["sampling.policy"] == "filtered"
++    assert dict(actual.attributes or {}) == baseline_attrs
+ 
+ 
+ @pytest.mark.parametrize(
