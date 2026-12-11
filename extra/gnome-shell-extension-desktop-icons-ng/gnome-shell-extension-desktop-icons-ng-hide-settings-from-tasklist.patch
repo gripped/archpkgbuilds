@@ -1,0 +1,87 @@
+From 8c22f730cad986a0241bb818360541ea11283701 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Thu, 10 Dec 2026 13:52:47 +0100
+Subject: [PATCH] Restore taskbar hiding for the preferences window
+
+The preferences window is no longer hidden from the taskbar after the GTK4
+port.
+
+Implement the missing H flag in ManageWindow using
+Meta.Window.hide_from_window_list() to restore the previous behavior.
+
+Also restore the window's visibility in window lists when the flag is
+removed or the window is unmanaged.
+---
+ emulateX11WindowType.js | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/emulateX11WindowType.js b/emulateX11WindowType.js
+index a12d25d3f..1b3346630 100644
+--- a/emulateX11WindowType.js
++++ b/emulateX11WindowType.js
+@@ -27,6 +27,7 @@ class ManageWindow {
+        A window can take advantage of these flags by ending its title with
+        blank spaces (one space is treated as @!H, two spaces as @!HTD):
+ 
++       * H : hide this window from window lists
+        * T : put this window at the top of the window stack
+        * D : show this window in all desktops
+ 
+@@ -41,6 +42,7 @@ class ManageWindow {
+         this._window = window;
+         this._signalIDs = [];
+         this.windowUnmanaged = false;
++        this._hideFromWindowList = false;
+         this._keepAtTop = false;
+         this._showInAllDesktops = false;
+         // This signal is disconnected in `disable`, when `clearWindow()` is
+@@ -76,8 +78,12 @@ class ManageWindow {
+             GLib.source_remove(this._moveIntoPlaceID);
+             this._moveIntoPlaceID = 0;
+         }
+-        if (this._keepAtTop && !this.windowUnmanaged)
+-            this._window.unmake_above();
++        if (!this.windowUnmanaged) {
++            if (this._hideFromWindowList)
++                this._window.show_in_window_list();
++            if (this._keepAtTop)
++                this._window.unmake_above();
++        }
+ 
+         this._window = null;
+         this._waylandClient = null;
+@@ -90,6 +96,8 @@ class ManageWindow {
+     _parseTitle() {
+         this._x = null;
+         this._y = null;
++        const hideFromWindowList = this._hideFromWindowList;
++        this._hideFromWindowList = false;
+         const keepAtTop = this._keepAtTop;
+         this._keepAtTop = false;
+         const showInAllDesktops = this._showInAllDesktops;
+@@ -108,6 +116,9 @@ class ManageWindow {
+                 const extraChars = title.substring(pos + 2).trim().toUpperCase();
+                 for (const char of extraChars) {
+                     switch (char) {
++                    case 'H':
++                        this._hideFromWindowList = true;
++                        break;
+                     case 'T':
+                         this._keepAtTop = true;
+                         break;
+@@ -131,6 +142,12 @@ class ManageWindow {
+                 }
+                 this._window.set_type(Meta.WindowType.DESKTOP);
+             }
++            if (this._hideFromWindowList !== hideFromWindowList) {
++                if (this._hideFromWindowList)
++                    this._window.hide_from_window_list();
++                else
++                    this._window.show_in_window_list();
++            }
+             if (this._keepAtTop !== keepAtTop) {
+                 if (this._keepAtTop)
+                     this._window.make_above();
+-- 
+GitLab
+
