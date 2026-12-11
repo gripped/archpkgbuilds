@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=qt6-quickcontrols-nemo
-pkgver=6.5.3
+pkgver=6.5.4
 pkgrel=1
 pkgdesc="Qt 6 QML components for Nemomobile"
 arch=('x86_64')
@@ -11,7 +11,7 @@ depends=('mlite' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'ttf-opensans')
 makedepends=('cmake' 'git' 'qt6-shadertools' 'qt6-tools')
 checkdepends=('nemo-theme-glacier' 'xorg-server-xvfb')
 source=("git+https://github.com/nemomobile-ux/qtquickcontrols-nemo.git#tag=$pkgver")
-sha512sums=('514589b1a40836a26146369c8a1b01c94717bb83b8d9e4073e7df528800d329847d90a0fb2f02ddbf0bfb135fe416ec9304e529aac554cf0efbf4d25cb1abce1')
+sha512sums=('45bd77dc1b1f56efb43849d184842e53448f6f4378ffc73948d1097c95e79dd31bd152566536c896babbc31884d621466d6ccbeada0f5aea99ff315625735a99')
 
 prepare() {
   cd qtquickcontrols-nemo
@@ -21,6 +21,10 @@ prepare() {
   sed -i 's|"images/listview-icon-template-s.svg"|"qrc:///images/listview-icon-template-s.svg"|' src/controls/qml/ListViewItemWithActions.qml
   # Keep the indicator usable before a StackView is assigned.
   sed -i 's/target: stackView$/target: stackView || null/' src/controls/qml/HeaderToolsIndicator.qml
+  # Remove the expected-failure marker because the StackView binding is fixed above.
+  sed -i '/QEXPECT_FAIL.*stackView is undefined outside an ApplicationWindow/d' tests/ut_qmlHeaderToolsIndicator/ut_qmlheadertoolsindicator.cpp
+  # Remove the expected-failure marker because the bundled icon path is fixed above.
+  sed -i '\|QEXPECT_FAIL.*listview-icon-template-s.svg is in qrc:/images/images/|d' tests/ut_qmlListViewItemWithActions/ut_qmllistviewitemwithactions.cpp
 }
 
 build() {
