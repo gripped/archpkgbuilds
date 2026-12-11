@@ -1,8 +1,9 @@
 # Maintainer: Orhun Parmaksız <orhun@archlinux.org>
+# Maintainer: DeepChirp <deepchirp@archlinux.org>
 # Contributor: Julien Virey <julien.virey@gmail.com>
 
 pkgname=rumdl
-pkgver=0.4.0
+pkgver=0.4.2
 pkgrel=1
 pkgdesc='Markdown Linter and Formatter written in Rust'
 arch=('x86_64')
@@ -10,30 +11,50 @@ url=https://github.com/rvben/rumdl
 license=('MIT')
 depends=(glibc jemalloc libgcc)
 makedepends=(cargo)
-
+checkdepends=(git)
+options=(!lto)
 source=($pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz)
-sha256sums=('db94d3c08164f31d8fa05c993f5a24ec34b4ef4fa96e5f4bef8e2d19a3872d7a')
+sha256sums=('f63a7466e20af1d7ed1eb58122ea550f46ec63c8aff7557b6cd1ab40445d9c3d')
 
 prepare() {
   cd $pkgname-$pkgver
-  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
-  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
-  [[ $CARCH == aarch64 ]] && export CFLAGS+=" -ffat-lto-objects" CXXFLAGS+=" -ffat-lto-objects"
-  cargo fetch --locked --target $(rustc --print host-tuple)
+  cargo fetch --locked --target host-tuple
 }
 
 build() {
   cd $pkgname-$pkgver
   export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
   export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
-  [[ $CARCH == aarch64 ]] && export CFLAGS+=" -ffat-lto-objects" CXXFLAGS+=" -ffat-lto-objects"
   cargo build --frozen --release --bin rumdl
+
+  install -d "$srcdir/completions"
+  for _shell in bash zsh fish elvish; do
+    target/release/$pkgname completions "$_shell" > "$srcdir/completions/$pkgname.$_shell"
+  done
+}
+
+check() {
+  cd $pkgname-$pkgver
+  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
+  local skipped=(
+    # Timing-sensitive tests that exceed the 100ms threshold in unoptimized debug builds
+    utils::text_reflow::tests::test_reflow_performance_display_math_heavy
+    utils::text_reflow::tests::test_reflow_performance_long_input
+  )
+  cargo test --frozen -- ${skipped[@]/#/--skip }
 }
 
 package() {
   cd $pkgname-$pkgver
   install -Dm0755 -t "$pkgdir/usr/bin/" "target/release/$pkgname"
-  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 rumdl.schema.json -t "$pkgdir/usr/share/$pkgname"
+
+  install -Dm644 "$srcdir"/completions/$pkgname.bash "$pkgdir"/usr/share/bash-completion/completions/$pkgname
+  install -Dm644 "$srcdir"/completions/$pkgname.zsh "$pkgdir"/usr/share/zsh/site-functions/_$pkgname
+  install -Dm644 "$srcdir"/completions/$pkgname.fish "$pkgdir"/usr/share/fish/vendor_completions.d/$pkgname.fish
+  install -Dm644 "$srcdir"/completions/$pkgname.elvish "$pkgdir"/usr/share/elvish/lib/$pkgname.elv
 }
 
 # vim: ts=2 sw=2 et:
