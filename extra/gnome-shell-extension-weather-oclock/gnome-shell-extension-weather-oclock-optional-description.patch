@@ -1,0 +1,165 @@
+From 2fb734988078f6bcc7dc2c741c17eaa3416c251a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Thu, 10 Dec 2026 15:52:36 +0100
+Subject: [PATCH] Add a setting to toggle weather descriptions
+
+Allow users to disable the periodic display of weather descriptions
+and keep the temperature visible instead.
+---
+ .../extension.js                              | 24 ++++++++++++++++---
+ .../prefs.js                                  | 11 ++++++++-
+ .../prefs.ui                                  | 13 ++++++++++
+ ...hell.extensions.weather-oclock.gschema.xml |  3 +++
+ 4 files changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/weatheroclock@CleoMenezesJr.github.io/extension.js b/weatheroclock@CleoMenezesJr.github.io/extension.js
+index 2de387f..6e20a1f 100644
+--- a/weatheroclock@CleoMenezesJr.github.io/extension.js
++++ b/weatheroclock@CleoMenezesJr.github.io/extension.js
+@@ -53,7 +53,11 @@ export default class WeatherOClock extends Extension {
+     const weather = dateMenu._weatherItem._weatherClient;
+     this._originalClockDisplay = dateMenu._clockDisplay;
+     this._settings = this.getSettings();
+-    this._panelWeather = new WeatherOClockPanelWeather(weather, this._originalClockDisplay);
++    this._panelWeather = new WeatherOClockPanelWeather(
++      weather,
++      this._originalClockDisplay,
++      this._settings,
++    );
+ 
+     this._topBox = new St.BoxLayout({ style_class: "clock" });
+ 
+@@ -126,7 +130,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+     GTypeName: "WeatherOClockPanelWeather",
+   },
+   class WeatherOClockPanelWeather extends St.BoxLayout {
+-    _init(weather, clockDisplay) {
++    _init(weather, clockDisplay, settings) {
+       super._init({
+         visible: false,
+         y_align: Clutter.ActorAlign.CENTER,
+@@ -134,6 +138,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+ 
+       this._weather = weather;
+       this._clockDisplay = clockDisplay;
++      this._settings = settings;
+       this._signals = [];
+       this._descriptionTimer = null;
+       this._retryTimer = null;
+@@ -172,6 +177,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+ 
+       this._pushSignal(this._weather, "changed", this._onWeatherInfoUpdate.bind(this));
+       this._pushSignal(this._monitor, "notify::connectivity", this._onConnectivityChanged.bind(this));
++      this._pushSignal(this._settings, "changed::show-description", this._onShowDescriptionChanged.bind(this));
+ 
+       this._evaluateInitialState();
+     }
+@@ -188,6 +194,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+       this._signals = null;
+       this._weather = null;
+       this._monitor = null;
++      this._settings = null;
+       this._clockDisplay = null;
+       super.destroy();
+     }
+@@ -441,7 +448,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+         else if (condOk && condPhenom !== GWeather.ConditionPhenomenon.INVALID && condPhenom !== GWeather.ConditionPhenomenon.NONE)
+           description = weather.info.get_conditions();
+ 
+-        const onShown = description ? () => {
++        const onShown = description && this._settings.get_boolean("show-description") ? () => {
+           if (!this._weather) return;
+           if (this._descriptionTimer) {
+             GLib.source_remove(this._descriptionTimer);
+@@ -470,6 +477,16 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+       }
+     }
+ 
++    _onShowDescriptionChanged() {
++      if (this._settings.get_boolean("show-description")) return;
++
++      this._cancelDescriptionTimer();
++      this._currentDescription = null;
++
++      if (this._showingDescription)
++        this._hideDescription();
++    }
++
+     _cancelDescriptionTimer() {
+       if (this._descriptionTimer) {
+         GLib.source_remove(this._descriptionTimer);
+@@ -509,6 +526,7 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+     }
+ 
+     _showDescription(text) {
++      if (!this._settings.get_boolean("show-description")) return;
+       if (!text || text === "-" || text === this._currentDescription) return;
+       this._currentDescription = text;
+ 
+diff --git a/weatheroclock@CleoMenezesJr.github.io/prefs.js b/weatheroclock@CleoMenezesJr.github.io/prefs.js
+index 8ad7c61..c2d3a1b 100644
+--- a/weatheroclock@CleoMenezesJr.github.io/prefs.js
++++ b/weatheroclock@CleoMenezesJr.github.io/prefs.js
+@@ -14,7 +14,7 @@ import { ExtensionPreferences } from "resource:///org/gnome/Shell/Extensions/js/
+ export default class WeatherOClockPreferences extends ExtensionPreferences {
+   fillPreferencesWindow(window) {
+     window._settings = this.getSettings();
+-    window.set_default_size(360, 200);
++    window.set_default_size(360, 260);
+ 
+     const builder = new Gtk.Builder();
+     builder.add_from_file(`${this.path}/prefs.ui`);
+@@ -28,6 +28,15 @@ export default class WeatherOClockPreferences extends ExtensionPreferences {
+       Gio.SettingsBindFlags.DEFAULT,
+     );
+ 
++    const showDescription = builder.get_object("ShowDescription");
++    showDescription.set_active(window._settings.get_boolean("show-description"));
++    window._settings.bind(
++      "show-description",
++      showDescription,
++      "active",
++      Gio.SettingsBindFlags.DEFAULT,
++    );
++
+     const page = builder.get_object("MainWidget");
+     window.add(page);
+   }
+diff --git a/weatheroclock@CleoMenezesJr.github.io/prefs.ui b/weatheroclock@CleoMenezesJr.github.io/prefs.ui
+index f329dbb..3fe12d8 100644
+--- a/weatheroclock@CleoMenezesJr.github.io/prefs.ui
++++ b/weatheroclock@CleoMenezesJr.github.io/prefs.ui
+@@ -5,6 +5,19 @@
+     <child>
+       <object class="AdwPreferencesGroup">
+         <property name="title" translatable="yes">General</property>
++        <child>
++          <object class="AdwActionRow">
++            <property name="title" translatable="yes">Show Weather Description</property>
++            <property name="subtitle" translatable="yes">Show the weather description instead of the temperature periodically</property>
++            <property name="activatable-widget">ShowDescription</property>
++            <child>
++              <object class="GtkSwitch" id="ShowDescription">
++                <property name="valign">center</property>
++                <property name="active">True</property>
++              </object>
++            </child>
++          </object>
++        </child>
+         <child>
+           <object class="AdwActionRow">
+             <property name="title" translatable="yes">Weather After Clock</property>
+diff --git a/weatheroclock@CleoMenezesJr.github.io/schemas/org.gnome.shell.extensions.weather-oclock.gschema.xml b/weatheroclock@CleoMenezesJr.github.io/schemas/org.gnome.shell.extensions.weather-oclock.gschema.xml
+index 8dbe23f..a0c025c 100644
+--- a/weatheroclock@CleoMenezesJr.github.io/schemas/org.gnome.shell.extensions.weather-oclock.gschema.xml
++++ b/weatheroclock@CleoMenezesJr.github.io/schemas/org.gnome.shell.extensions.weather-oclock.gschema.xml
+@@ -2,6 +2,9 @@
+ <schemalist>
+   <schema id="org.gnome.shell.extensions.weather-oclock"
+     path="/org/gnome/shell/extensions/weather-oclock/">
++    <key name="show-description" type="b">
++      <default>true</default>
++    </key>
+     <key name="weather-after-clock" type="b">
+       <default>false</default>
+     </key>

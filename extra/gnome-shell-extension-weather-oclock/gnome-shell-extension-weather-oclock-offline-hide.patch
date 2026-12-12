@@ -1,0 +1,42 @@
+From df49914913c9dcde49db1e48a9977e1a4bd91bc3 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Thu, 10 Dec 2026 17:31:48 +0100
+Subject: [PATCH] Hide weather when offline
+
+Hide the weather widget after 10 minutes without network connectivity
+to prevent stale weather information from remaining visible indefinitely.
+---
+ weatheroclock@CleoMenezesJr.github.io/extension.js | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/weatheroclock@CleoMenezesJr.github.io/extension.js b/weatheroclock@CleoMenezesJr.github.io/extension.js
+index 2de387f..faaef6c 100644
+--- a/weatheroclock@CleoMenezesJr.github.io/extension.js
++++ b/weatheroclock@CleoMenezesJr.github.io/extension.js
+@@ -418,6 +418,10 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+       this._onAvailableChanged();
+       if (this._state === STATES.UNAVAILABLE) return;
+ 
++      if (this._state === STATES.OFFLINE &&
++          this._monitor.connectivity === Gio.NetworkConnectivity.LOCAL)
++        return;
++
+       if (weather.loading) {
+         if (this._state !== STATES.SHOWING)
+           this._setState(STATES.LOADING);
+@@ -557,8 +561,13 @@ const WeatherOClockPanelWeather = GObject.registerClass(
+         600,
+         () => {
+           if (!this._weather) return GLib.SOURCE_REMOVE;
+-          if (this._monitor.connectivity === Gio.NetworkConnectivity.LOCAL)
+-            return GLib.SOURCE_CONTINUE;
++
++          if (this._monitor.connectivity === Gio.NetworkConnectivity.LOCAL) {
++            this._longTermUpdateTimer = null;
++            this._setState(STATES.OFFLINE);
++            return GLib.SOURCE_REMOVE;
++          }
++
+           this._weather.update();
+           return GLib.SOURCE_CONTINUE;
+         },
