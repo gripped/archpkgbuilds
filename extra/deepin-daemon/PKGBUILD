@@ -3,12 +3,12 @@
 # Contributor: Xu Fasheng <fasheng.xu[AT]gmail.com>
 
 pkgname=deepin-daemon
-pkgver=6.2.2
+pkgver=6.3.0
 pkgrel=1
 pkgdesc='Daemon handling the DDE session settings'
 arch=('x86_64')
 url="https://github.com/linuxdeepin/dde-daemon"
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'MIT')
 # deepin-session-shell not added for org.deepin.dde.LockFront1, because bring in
 #                      deepin-session for non-DDE users is not desirable
 depends=('deepin-desktop-schemas' 'deepin-api' 'deepin-app-services'
@@ -67,10 +67,13 @@ replaces=('startdde')
 groups=('deepin')
 install="$pkgname.install"
 source=("git+https://github.com/linuxdeepin/dde-daemon.git#tag=$pkgver")
-sha512sums=('0c35b5d139cfffbd4d313f9092c8545fb84fc55aa8fe54c293b56757f3b539eee0cfb35b4eaed59c932361c0fa2f59a82a75ac502d2c0fd35fefa009f9cc11b9')
+sha512sums=('e84758bd1fe0049137a10526e841dabbaa91c535673f0b8b5971f7c87fa978afef644077feabd9a0364eae6e5f65f173adbb952bfb2596ef29958b3d66836006')
 
 prepare() {
   cd dde-daemon
+
+  # Use the packaged dde-api sources instead of the older module-cache version.
+  go mod edit -replace github.com/linuxdeepin/dde-api=/usr/share/gocode/src/github.com/linuxdeepin/dde-api
 
   # Install helper binaries and systemd units under /usr/lib on Arch.
   # https://github.com/linuxdeepin/developer-center/discussions/3327
@@ -111,4 +114,5 @@ package() {
   make DESTDIR="$pkgdir" PAM_MODULE_DIR=usr/lib/security install
 
   install -Dm644 debian/dde-daemon.sysusers "$pkgdir/usr/lib/sysusers.d/deepin-daemon.conf"
+  install -Dm644 LICENSES/MIT.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
 }
