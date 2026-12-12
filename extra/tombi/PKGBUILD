@@ -1,14 +1,16 @@
 # Maintainer: Daniel M. Capella <polyzen@archlinux.org>
 # Maintainer: Orhun Parmaksız <orhun@archlinux.org>
+# Maintainer: DeepChirp <deepchirp@archlinux.org>
 
 pkgname=tombi
-pkgver=1.11.4
+pkgver=1.12.0
 pkgrel=1
 pkgdesc='TOML Formatter / Linter / Language Server'
 arch=(x86_64)
 url=https://tombi-toml.github.io/tombi/
 license=(MIT)
 depends=(
+  glibc
   libgcc
 )
 makedepends=(
@@ -17,21 +19,28 @@ makedepends=(
 )
 options=(!lto)
 source=("git+https://github.com/tombi-toml/tombi.git#tag=v$pkgver")
-b2sums=('238df0a3a0fc6da900e088602dd68191fd3d5071a7115a0c55b4324d931b55c2ddfacdf5c73cb181e7d6d21cc87287f6d7313b388a5dec7fe3bef86a8244576f')
+b2sums=('4a7269004a7248efbf9c63e9da29d7d3ee960e3e29461fd152187041d8732c664b109a3d4838908d2126021da29de90fde7325bf38701ddd0745108c8e070761')
 
 prepare() {
   cd $pkgname
-  cargo fetch --locked --target "$(rustc --print host-tuple)"
+  cargo fetch --locked --target host-tuple
 }
 
 build() {
   cd $pkgname
+  export CARGO_PROFILE_RELEASE_LTO=thin
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
   cargo build --release --frozen
 
   mkdir -p "$srcdir"/completions
   target/release/$pkgname completion bash > "$srcdir"/completions/$pkgname.bash
   target/release/$pkgname completion zsh > "$srcdir"/completions/$pkgname.zsh
   target/release/$pkgname completion fish > "$srcdir"/completions/$pkgname.fish
+}
+
+check() {
+  cd $pkgname
+  cargo test --frozen
 }
 
 package() {
