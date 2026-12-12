@@ -1,14 +1,68 @@
+diff --git a/python/tests/cli/test_snapshot.py b/python/tests/cli/test_snapshot.py
+index aeb9782..8dc9508 100644
+--- a/python/tests/cli/test_snapshot.py
++++ b/python/tests/cli/test_snapshot.py
+@@ -18,6 +18,10 @@ from tests.cli.run import run_cli
+ from tests.conftest import wait_until
+ 
+ 
++# The CLI subprocess can take several seconds to start in the build environment.
++CLI_TASK_DURATION = 10
++
++
+ async def _running_count_at_least(docket: Docket, expected: int) -> None:
+     """Block until ``docket.snapshot().running`` has at least ``expected``
+     entries.  Used in place of "let worker pick up task" sleeps so the
+@@ -89,7 +93,7 @@ async def test_snapshot_with_running_tasks(
+     docket.heartbeat_interval = heartbeat
+ 
+     # Use tasks.sleep for CLI tests since the subprocess needs importable tasks
+-    execution = await docket.add(tasks.sleep)(5)
++    execution = await docket.add(tasks.sleep)(CLI_TASK_DURATION)
+ 
+     # This test cancels worker mid-execution, leaving incomplete tasks
+     key_leak_checker.add_exemption(f"{docket.name}:runs:{execution.key}")
+@@ -130,7 +134,7 @@ async def test_snapshot_with_mixed_tasks(
+     # Use tasks.sleep for CLI tests since the subprocess needs importable tasks
+     executions: list[Execution] = []
+     for _ in range(5):
+-        executions.append(await docket.add(tasks.sleep)(4))
++        executions.append(await docket.add(tasks.sleep)(CLI_TASK_DURATION))
+ 
+     # This test cancels worker mid-execution, leaving incomplete tasks
+     key_leak_checker.add_exemption(f"{docket.name}:runs:{execution1.key}")
+@@ -238,7 +242,7 @@ async def test_snapshot_with_stats_flag_mixed_tasks(
+ 
+     # Use tasks.sleep for CLI tests since the subprocess needs importable tasks
+     for i in range(3):
+-        await docket.add(tasks.sleep, key=f"sleep-{i}")(4)
++        await docket.add(tasks.sleep, key=f"sleep-{i}")(CLI_TASK_DURATION)
+         key_leak_checker.add_exemption(f"{docket.name}:runs:sleep-{i}")
+ 
+     async with Worker(docket, name="test-worker", concurrency=2) as worker:
+@@ -315,8 +319,8 @@ async def test_snapshot_stats_with_running_tasks_only(docket: Docket):
+ 
+     # Add tasks that will be picked up immediately by worker
+     # Use tasks.sleep for CLI tests since the subprocess needs importable tasks
+-    await docket.add(tasks.sleep)(5)
+-    await docket.add(tasks.sleep)(5)
++    await docket.add(tasks.sleep)(CLI_TASK_DURATION)
++    await docket.add(tasks.sleep)(CLI_TASK_DURATION)
+ 
+     async with Worker(docket, name="test-worker", concurrency=2) as worker:
+         worker_running = asyncio.create_task(worker.run_until_finished())
 diff --git a/python/tests/conftest.py b/python/tests/conftest.py
-index b79edf3..8cc1b87 100644
+index 89ad699..8cc1b87 100644
 --- a/python/tests/conftest.py
 +++ b/python/tests/conftest.py
-@@ -3,12 +3,11 @@ from __future__ import annotations
+@@ -3,13 +3,11 @@ from __future__ import annotations
  import asyncio
  import inspect
  import logging
 -import os
  import socket
 -import sys
+-from contextlib import closing
 +import subprocess
  from datetime import datetime, timedelta, timezone
  from functools import partial, wraps
@@ -17,7 +71,15 @@ index b79edf3..8cc1b87 100644
  from unittest.mock import AsyncMock
  from uuid import uuid4
  
-@@ -23,7 +22,9 @@ from tests._container import (
+@@ -18,15 +16,15 @@ import pytest
+ from docket import Docket, Worker
+ from docket._redis import RedisConnection
+ from docket.strikelist import StrikeList
+-from tests._cluster_processes import clusters_container, spare_clusters
+ from tests._container import (
+     ACL_ENABLED,
+     ACLCredentials,
+-    BASE_IMAGE,
      BASE_VERSION,
      CLUSTER_ENABLED,
      PROVIDER_ENABLED,
@@ -27,7 +89,7 @@ index b79edf3..8cc1b87 100644
  )
  from tests._key_leak_checker import KeyCountChecker
  from tests._rotating_provider import RotatingProvider
-@@ -108,22 +109,6 @@ async def wait_for_event(
+@@ -111,41 +109,6 @@ async def wait_for_event(
      )
  
  
@@ -38,19 +100,38 @@ index b79edf3..8cc1b87 100644
 -    from tests._container import (
 -        build_cluster_image,
 -        cleanup_stale_containers,
--        run_cluster_container,
+-        prepare_images,
+-        running_cluster_container,
+-        running_container,
 -        setup_acl,
 -        setup_cluster_acl,
 -        wait_for_cluster,
 -        wait_for_redis,
--        with_image_retry,
 -    )
+-
+-
+-@pytest.hookimpl(tryfirst=True)
+-def pytest_runtestloop(session: pytest.Session) -> None:
+-    """Prepare the images before this process runs its first test, because a
+-    test's time limit includes the fixtures that it sets up.  Nothing here runs
+-    in the xdist controller, which runs no tests, or for --collect-only,
+-    --fixtures, or a run that deselected every test.  xdist workers that find
+-    no cluster image wait on build_cluster_image's lock while one builds it."""
+-    if (
+-        BASE_VERSION == "memory"
+-        or session.config.getoption("collectonly")
+-        or not session.items
+-    ):
+-        return
+-
+-    with closing(DockerClient.from_env()) as docker_client:
+-        prepare_images(docker_client)
 -
 -
  @pytest.fixture(scope="session")
  def acl_credentials(worker_id: str) -> ACLCredentials:
      """Session-scoped ACL credentials for consistent test isolation."""
-@@ -181,89 +166,43 @@ def now() -> Callable[[], datetime]:
+@@ -203,76 +166,43 @@ def now() -> Callable[[], datetime]:
  
  
  @pytest.fixture(scope="session")
@@ -72,59 +153,63 @@ index b79edf3..8cc1b87 100644
 +        yield (0,)
          return
  
--    docker_client = DockerClient.from_env()
--
--    # Clean up stale containers from previous runs
--    cleanup_stale_containers(docker_client)
--
 -    # Unique label per worker
 -    container_label = f"docket-test-{worker_id or 'main'}-{os.getpid()}"
 -
--    # Determine base image
--    if BASE_VERSION.startswith("valkey-"):
--        base_image = f"valkey/valkey:{BASE_VERSION.replace('valkey-', '')}"
--    else:
--        base_image = f"redis:{BASE_VERSION}"
+-    with closing(DockerClient.from_env()) as docker_client:
+-        cleanup_stale_containers(docker_client)
 -
--    container: Container
--    cluster_ports: tuple[int, int, int] | None = None
+-        if CLUSTER_ENABLED:
+-            cluster_image = build_cluster_image(docker_client, BASE_IMAGE)
+-            with running_cluster_container(
+-                docker_client, cluster_image, container_label
+-            ) as (container, cluster_ports):
+-                wait_for_cluster(cluster_ports[0])
 -
+-                if ACL_ENABLED:
+-                    setup_cluster_acl(cluster_ports, acl_credentials)
+-
+-                yield container
+-        else:
+-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+-                s.bind(("127.0.0.1", 0))
+-                redis_port = s.getsockname()[1]
+-
+-            with running_container(
+-                docker_client,
+-                BASE_IMAGE,
+-                container_label,
+-                "docker-entrypoint.sh redis-server &",
+-                ports={"6379/tcp": redis_port},
+-            ) as container:
+-                wait_for_redis(redis_port)
+-
+-                if ACL_ENABLED:
+-                    setup_acl(redis_port, acl_credentials)
+-
+-                yield container
+-
+-
+-@pytest.fixture(scope="session", autouse=True)
+-def remove_clusters_container() -> Generator[None, None, None]:
+-    """Remove the container that own_cluster's clusters run in, if any test
+-    started one, once the spare clusters starting there have stopped."""
+-    yield
+-    spare_clusters.close()
+-    clusters_container.remove()
+-
+-
+-@pytest.fixture(scope="session")
+-def redis_ports(redis_server: Container | None) -> tuple[int, ...]:
+-    """The data port of each node of the test Redis: the one port of a
+-    standalone server, or the port of each of the cluster's three primaries."""
+-    if redis_server is None:
+-        return (0,)
 -    if CLUSTER_ENABLED:
--        cluster_image = build_cluster_image(docker_client, base_image)
--        container, cluster_ports = run_cluster_container(
--            docker_client,
--            cluster_image,
--            labels={
--                "source": "docket-unit-tests",
--                "container_label": container_label,
--            },
--        )
--
--        wait_for_cluster(cluster_ports[0])
--
--        if ACL_ENABLED:
--            setup_cluster_acl(cluster_ports, acl_credentials)
--    else:
--        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
--            s.bind(("127.0.0.1", 0))
--            redis_port = s.getsockname()[1]
--
--        container = with_image_retry(docker_client.containers.run)(
--            base_image,
--            detach=True,
--            ports={"6379/tcp": redis_port},
--            labels={
--                "source": "docket-unit-tests",
--                "container_label": container_label,
--            },
--            auto_remove=True,
--        )
--
--        wait_for_redis(redis_port)
--
--        if ACL_ENABLED:
--            setup_acl(redis_port, acl_credentials)
--
+-        env = dict(entry.split("=", 1) for entry in redis_server.attrs["Config"]["Env"])  # ty: ignore[not-subscriptable]
+-        return tuple(int(env[f"CLUSTER_PORT_{i}"]) for i in range(3))
+-    port_bindings = redis_server.attrs["HostConfig"]["PortBindings"]["6379/tcp"]  # ty: ignore[not-subscriptable]
+-    return (int(port_bindings[0]["HostPort"]),)
 +    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
 +        s.bind(("127.0.0.1", 0))
 +        port = s.getsockname()[1]
@@ -145,27 +230,12 @@ index b79edf3..8cc1b87 100644
 +        ],
 +        stdout=subprocess.DEVNULL,
 +    )
-     try:
--        yield container
++    try:
 +        wait_for_redis(port)
 +        if ACL_ENABLED:
 +            setup_acl(port, acl_credentials)
 +        yield (port,)
-     finally:
--        container.stop()
--
--
--@pytest.fixture(scope="session")
--def redis_ports(redis_server: Container | None) -> tuple[int, ...]:
--    """The data port of each node of the test Redis: the one port of a
--    standalone server, or the port of each of the cluster's three primaries."""
--    if redis_server is None:
--        return (0,)
--    if CLUSTER_ENABLED:
--        env = dict(entry.split("=", 1) for entry in redis_server.attrs["Config"]["Env"])  # ty: ignore[not-subscriptable]
--        return tuple(int(env[f"CLUSTER_PORT_{i}"]) for i in range(3))
--    port_bindings = redis_server.attrs["HostConfig"]["PortBindings"]["6379/tcp"]  # ty: ignore[not-subscriptable]
--    return (int(port_bindings[0]["HostPort"]),)
++    finally:
 +        process.terminate()
 +        process.wait(timeout=10)
  
