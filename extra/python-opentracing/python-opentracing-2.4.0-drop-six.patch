@@ -1,0 +1,88 @@
+diff -uNr a/setup.py b/setup.py
+--- a/setup.py	2020-11-19 17:08:29.000000000 +0000
++++ b/setup.py	2026-12-11 05:58:48.096122097 +0000
+@@ -41,7 +41,6 @@
+             'Sphinx',
+             'sphinx_rtd_theme',
+ 
+-            'six>=1.10.0,<2.0',
+             'gevent',
+             'tornado',
+         ],
+diff -uNr a/testbed/__main__.py b/testbed/__main__.py
+--- a/testbed/__main__.py	2020-11-19 17:08:29.000000000 +0000
++++ b/testbed/__main__.py	2026-12-11 05:58:46.171094103 +0000
+@@ -2,7 +2,6 @@
+ import logging
+ import os
+ import sys
+-import six
+ import unittest
+ from tornado import version_info as tornado_version
+ 
+@@ -16,8 +15,7 @@
+     # We don't need run testbed in case Tornado>=6, because it became
+     # asyncio-based framework and `stack_context` was deprecated.
+     enabled_platforms.append('tornado')
+-if six.PY3:
+-    enabled_platforms.append('asyncio')
++enabled_platforms.append('asyncio')
+ if sys.version_info >= (3, 7):
+     enabled_platforms.append('contextvars')
+ 
+diff -uNr a/testbed/test_client_server/test_threads.py b/testbed/test_client_server/test_threads.py
+--- a/testbed/test_client_server/test_threads.py	2020-11-19 17:08:29.000000000 +0000
++++ b/testbed/test_client_server/test_threads.py	2026-12-11 05:58:46.171094103 +0000
+@@ -1,7 +1,7 @@
+ from __future__ import print_function
+ 
+ from threading import Thread
+-from six.moves import queue
++import queue
+ 
+ import opentracing
+ from opentracing.ext import tags
+diff -uNr a/testbed/utils.py b/testbed/utils.py
+--- a/testbed/utils.py	2020-11-19 17:08:29.000000000 +0000
++++ b/testbed/utils.py	2026-12-11 05:58:46.171094103 +0000
+@@ -1,7 +1,6 @@
+ from __future__ import print_function
+ 
+ import logging
+-import six
+ import threading
+ import time
+ 
+@@ -81,7 +80,7 @@
+ def get_tags_count(span, prefix):
+     """Returns the tag count with the given prefix from a Span"""
+     test_keys = set()
+-    for key in six.iterkeys(span.tags):
++    for key in span.tags:
+         if key.startswith(prefix):
+             test_keys.add(key)
+ 
+diff -uNr a/tests/conftest.py b/tests/conftest.py
+--- a/tests/conftest.py	2020-11-19 17:08:29.000000000 +0000
++++ b/tests/conftest.py	2026-12-11 05:58:48.096122097 +0000
+@@ -19,11 +19,6 @@
+ # THE SOFTWARE.
+ from __future__ import absolute_import
+ import sys
+-import six
+-
+-PYTHON3_FILES = [
+-    'scope_managers/test_asyncio.py',
+-]
+ 
+ PYTHON37_FILES = [
+     'scope_managers/test_contextvars.py',
+@@ -31,8 +26,5 @@
+ 
+ collect_ignore = []
+ 
+-if six.PY2:
+-    collect_ignore += PYTHON3_FILES
+-
+ if sys.version_info < (3, 7):
+     collect_ignore += PYTHON37_FILES
