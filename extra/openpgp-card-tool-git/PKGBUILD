@@ -1,8 +1,8 @@
 # Maintainer: David Runge <dvzrv@archlinux.org>
 
 pkgname=openpgp-card-tool-git
-pkgver=0.1.10
-pkgrel=1
+pkgver=0.1.12
+pkgrel=2
 pkgdesc="A simple tool for Git signing and verification with a focus on OpenPGP cards"
 arch=(x86_64)
 url="https://codeberg.org/openpgp-card/oct-git"
@@ -15,19 +15,18 @@ depends=(
   sqlite
 )
 makedepends=(
-  dbus
   pcsclite
   rust
 )
 source=(
   $pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz
 )
-sha512sums=('2758368f1650d4b8e5d353a8b82f337ca59f33943de0d0c7e6f6111b27e2f552883bbc726d197c7719a6091f38ae9bce4f98bec0fcf2215bd2ec401d0c27aa94')
-b2sums=('142da24ebd6333048f1b58520fb4adba9bf6556c4e9c2ebd076d7a3dc8666b8f1bacbb21cd497a8bfc59b2373accf49278202052af29143f80f64fcc3cf98714')
+sha512sums=('2e899d6123e13658cdfaa686f98f18f3663036f118a189cd6058b91b949bf53c1ebc93d086452d44b3e5484417f8a29d7873b0317fcc5b3ecdcd2d482b5a5a36')
+b2sums=('bcd91a62901467d5dab04a1d40354aacf92c080ecde3455e1d84eb69b3eaec0e08fa864e6cf375528134565f3489f63147cee471089d0fb68412555ceb783391')
 
 prepare() {
   cd $_name
-  cargo fetch --locked --target "$(rustc --print host-tuple)"
+  cargo fetch --locked --target host-tuple
 }
 
 build() {
@@ -35,17 +34,16 @@ build() {
 
   # ring cannot be built with full LTO
   CFLAGS+=" -ffat-lto-objects"
-  cargo build --frozen --release --all-features
+  cargo build --frozen --release
 }
 
 check() {
   cd $_name
-  cargo test --frozen --all-features
+  cargo test --frozen
 }
 
 package() {
   depends+=(
-    dbus libdbus-1.so
     pcsclite libpcsclite.so
   )
 
