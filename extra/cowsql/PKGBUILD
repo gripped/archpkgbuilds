@@ -2,7 +2,7 @@
 
 pkgname=cowsql
 pkgver=1.15.9
-pkgrel=1
+pkgrel=2
 pkgdesc='An embeddable and replicated SQLite engine with high availability & automatic failover'
 arch=('x86_64')
 url='https://github.com/cowsql/cowsql'
@@ -13,6 +13,18 @@ options=('strip')
 source=("$pkgname::git+$url#tag=v$pkgver")
 sha512sums=('7067706d212e3521dec3d5c5fe5350ec2e96e500c8d33a03ba9b17a71d644b252e8b4330ae84df2f7f2f48bdfd98b7b11056af3802f62bec46048285ea7adc8f')
 b2sums=('621b22fa3abdafeb2615185bf6dd65ab0f2b5acca9ec517c43681722e9501dc25b97d6aff33a21352a68aec2a8230478ce5432da661e91b2398e9f4b755eeb96')
+
+prepare() {
+  cd "$pkgname"
+
+  # fix -Wdiscarded-qualifiers warnings when using C23 memchr
+  # https://github.com/cowsql/cowsql/pull/46
+  git cherry-pick --no-commit 64982fb993e91cf4f90e67fe3b2957a07be9cadf
+
+  # fix assertion failure with sqlite 3.55
+  # https://github.com/cowsql/cowsql/pull/50
+  git cherry-pick --no-commit eaffc820115b9baa272e884558c5f047dd2656cd
+}
 
 build() {
   cd "$pkgname"
