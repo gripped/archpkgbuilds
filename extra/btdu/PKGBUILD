@@ -1,0 +1,59 @@
+# Maintainer: Jonathan Grotelüschen <tippfehlr@archlinux.org>
+# Contributor: Vladimir Panteleev <arch-pkg at thecybershadow.net>
+
+pkgname=btdu
+pkgver=0.7.2
+pkgrel=2
+pkgdesc='sampling disk usage profiler for btrfs'
+arch=('x86_64')
+url='https://github.com/CyberShadow/btdu'
+license=('GPL-2.0-only')
+depends=('ncurses' 'libgcc' 'glibc')
+# dmd fails to build btdu
+makedepends=('ldc' 'dub' 'dtools' 'git')
+
+# These should match dub.selections.json from the btdu repository:
+_d_ae_ver=0.0.3928
+_d_btrfs_ver=0.0.21
+_d_ncurses_ver=1.0.0
+_d_emsi_containers_ver=0.9.0
+
+source=(
+	"git+https://github.com/CyberShadow/btdu.git#tag=v$pkgver"
+	# ae is 'taken' by https://github.com/rubyworks/ae
+	"cybershadow-ae::git+https://github.com/CyberShadow/ae.git#tag=v$_d_ae_ver"
+	"git+https://github.com/CyberShadow/d-btrfs.git#tag=v$_d_btrfs_ver"
+	"git+https://github.com/D-Programming-Deimos/ncurses.git#tag=v$_d_ncurses_ver"
+	"git+https://github.com/dlang-community/containers.git#tag=v$_d_emsi_containers_ver"
+)
+sha256sums=('6e61684338e5ec6e5f6122dbaa8f103dce8989cf796f391b2c03832861250310'
+            '8ef961addd95fa7aa689ff71ce2c5b5349956497b3c7dff34a69630a8dd7f9a4'
+            'd15039b054572943d2872ee8c5943908e19f87b6075fc2c1df570415386330f9'
+            '51441a2105db863406dd9492388a262e898af26b83b423b46ac0250fabc94ac3'
+            'f6d7a34d3a9468033066ecea3fa37d00fe1611ef8fb0f84709345ea28c157ae5')
+
+prepare() {
+	mv cybershadow-ae ae
+
+	cd $pkgname
+
+	# fix build with ldc 1.43
+	# https://github.com/CyberShadow/btdu/issues/62
+	git cherry-pick -n 882b602b0243e36c9522ec282ce33a0c8b0b1c6a
+
+	dub add-local ../ae $_d_ae_ver
+	dub add-local ../d-btrfs $_d_btrfs_ver
+	dub add-local ../ncurses $_d_ncurses_ver
+	dub add-local ../containers $_d_emsi_containers_ver
+}
+
+build() {
+	cd $pkgname
+	dub --skip-registry=all build --compiler=ldc2 -b release --rdmd
+}
+
+package() {
+	cd $pkgname
+	install -Dm755 btdu -t "$pkgdir/usr/bin/"
+	install -Dm644 btdu.1 -t "$pkgdir/usr/share/man/man1/"
+}
