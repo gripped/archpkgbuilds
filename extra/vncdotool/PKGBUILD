@@ -1,19 +1,29 @@
 # Maintainer: Sven-Hendrik Haase <svenstaro@archlinux.org>
 pkgname=vncdotool
-pkgver=1.4.2
+pkgver=2.0.0
 pkgrel=1
 pkgdesc='A command line VNC client'
 arch=('any')
 url='https://github.com/sibson/vncdotool'
 license=('MIT')
-depends=('python-pillow' 'python-twisted' 'python-pycryptodomex')
-makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+depends=('python-pillow' 'python-twisted' 'python-cryptography' 'python-autobahn' 'python-pyopenssl' 'python-service-identity')
+makedepends=('python-build' 'python-installer' 'python-hatchling')
+checkdepends=(python-pytest python-service-identity)
 source=($pkgname-$pkgver.tar.gz::https://github.com/sibson/vncdotool/archive/v$pkgver.tar.gz)
-sha512sums=('7ca83a661a1d034d684ed77fc9a67a13e6f1321c393676d53be386b2b2d65bad173fd6d567f99335dfa1f351a3dda4df509c6f3d60b6f090d63e202ca90addfa')
+sha512sums=('3c55637d546574b2c20782ad666097008c7aff77ebcea6955c1261d166c8eee3c44ef395b3526a4aa224c06bdc20922ee33d9767cc200ae6bd4c6fa9bdacb0ab')
 
 build() {
     cd $pkgname-$pkgver
     python -m build --wheel --no-isolation
+}
+
+check() {
+    cd $pkgname-$pkgver
+
+    # This is a bit finicky but it gets the job done.
+    python -m installer --destdir="$srcdir/testroot" dist/*.whl
+    local site="$(echo "$srcdir"/testroot/usr/lib/python*/site-packages)"
+    PYTHONPATH="$site:$PWD" pytest tests/unit -k 'not test_fleet_tag and not FleetTag and not RepositoryDockerfileTests'
 }
 
 package() {
