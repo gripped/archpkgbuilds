@@ -5,7 +5,7 @@
 
 pkgname=nvidia-container-toolkit
 pkgver=1.20.2
-pkgrel=1
+pkgrel=2
 pkgdesc="NVIDIA container toolkit"
 arch=(x86_64)
 url="https://github.com/NVIDIA/nvidia-container-toolkit"
@@ -19,8 +19,12 @@ backup=(
 install=nvidia-container-toolkit.install
 # we cannot use LTO as otherwise we do not get reproducible package with full RELRO
 options=('!lto')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-b2sums=('50b92fec822177722864eb9394e4686c08e7d536d598b221d557fa645e5b82721e82889ff3b05fa97bef9f3efebb9b0c451ef3782f2c6bcb6163896d9430f1e9')
+source=(
+  "$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz"
+  nvidia-cdi-refresh.hook
+)
+b2sums=('50b92fec822177722864eb9394e4686c08e7d536d598b221d557fa645e5b82721e82889ff3b05fa97bef9f3efebb9b0c451ef3782f2c6bcb6163896d9430f1e9'
+        '71b0412e14d7603b5b44ac028ab8821ca55147597519ecbd2233204d320834a2f8dd9f2aa9477e5140287926314b95a93b3d8e5827afaaa369aa19c9adb854ff')
 
 prepare() {
   cd "$pkgname-$pkgver"
@@ -64,6 +68,11 @@ package() {
   install -vdm 755 "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/
   ln -s ../nvidia-cdi-refresh.path "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/nvidia-cdi-refresh.path
   ln -s ../nvidia-cdi-refresh.service "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/nvidia-cdi-refresh.service
+
+  # refresh the CDI spec when the decoupled EGL platform libraries are upgraded
+  # (the upstream path unit matches only kernel modules via /lib/modules/%v/modules.dep
+  # which triggers refresh for the driver-bound split packages: nvidia-utils, opencl-nvidia, kernel modules)
+  install -vDm 644 ../nvidia-cdi-refresh.hook -t "$pkgdir"/usr/share/libalpm/hooks/
 
   # install the license
   install -vDm 644 LICENSE THIRD_PARTY_NOTICES.md -t "$pkgdir/usr/share/licenses/$pkgname/"
