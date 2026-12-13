@@ -1,0 +1,72 @@
+diff --git a/src/bing.c b/src/bing.c
+index cefa6985..bb9f635b 100644
+--- a/src/bing.c
++++ b/src/bing.c
+@@ -38,6 +38,9 @@
+ 
+ /* initialisation */
+ void bing_init () {
++
++	bing_map_source_init_assets();
++
+ 	VikMapSource *bing_aerial = VIK_MAP_SOURCE
+ 	  (bing_map_source_new_with_id (MAP_ID_BING_AERIAL, _("Bing Aerial"), API_KEY));
+ 
+diff --git a/src/bingmapsource.c b/src/bingmapsource.c
+index baed251a..8a86e25c 100644
+--- a/src/bingmapsource.c
++++ b/src/bingmapsource.c
+@@ -87,6 +87,26 @@ struct _BingMapSourcePrivate
+ /* The pixbuf to store the logo */
+ static GdkPixbuf *pixbuf = NULL;
+ 
++//
++// Initialisation of the single application wide Bing pixbuf from resource assets
++//
++// c.f. Github Issue #398
++// Avoid complexities of GObject type system init/locks during class initialisation,
++//  especially for parts that don't use even use the private type.
++// Note, one could alternatively perform this at the object *construction* stage
++//  and ensure only performed once with GLib 'Once' facilities: g_once_init_enter() et al.
++// But we can simply call this function explicitly in our own initilization sequence instead.
++//
++void bing_map_source_init_assets (void)
++{
++	GError *error = NULL;
++	pixbuf = gdk_pixbuf_new_from_resource ( "/org/viking-gps/viking/assets/bing_maps.png", &error );
++	if ( error ) {
++		g_critical ( "%s: %s", __FUNCTION__, error->message );
++		g_error_free ( error );
++	}
++}
++
+ G_DEFINE_TYPE_WITH_PRIVATE (BingMapSource, bing_map_source, VIK_TYPE_SLIPPY_MAP_SOURCE)
+ #define BING_MAP_SOURCE_GET_PRIVATE(o)  (bing_map_source_get_instance_private (BING_MAP_SOURCE(o)))
+ 
+@@ -232,13 +252,6 @@ bing_map_source_class_init (BingMapSourceClass *klass)
+ 	g_object_class_install_property (object_class, PROP_API_KEY, pspec);
+ 
+ 	object_class->finalize = bing_map_source_finalize;
+-
+-	GError *error = NULL;
+-	pixbuf = gdk_pixbuf_new_from_resource ( "/org/viking-gps/viking/assets/bing_maps.png", &error );
+-	if ( error ) {
+-		g_critical ( "%s: %s", __FUNCTION__, error->message );
+-		g_error_free ( error );
+-	}
+ }
+ 
+ static gchar *
+diff --git a/src/bingmapsource.h b/src/bingmapsource.h
+index d964d55e..6d59bd4f 100644
+--- a/src/bingmapsource.h
++++ b/src/bingmapsource.h
+@@ -50,6 +50,8 @@ GType bing_map_source_get_type (void) G_GNUC_CONST;
+ 
+ BingMapSource * bing_map_source_new_with_id (guint16 id, const gchar *label, const gchar *key);
+ 
++void bing_map_source_init_assets (void);
++
+ G_END_DECLS
+ 
+ #endif /* _BING_MAP_SOURCE_H_ */
