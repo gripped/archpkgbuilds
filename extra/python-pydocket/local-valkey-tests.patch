@@ -52,17 +52,17 @@ index aeb9782..8dc9508 100644
      async with Worker(docket, name="test-worker", concurrency=2) as worker:
          worker_running = asyncio.create_task(worker.run_until_finished())
 diff --git a/python/tests/conftest.py b/python/tests/conftest.py
-index 89ad699..8cc1b87 100644
+index 6824e2f..9888d7d 100644
 --- a/python/tests/conftest.py
 +++ b/python/tests/conftest.py
-@@ -3,13 +3,11 @@ from __future__ import annotations
+@@ -3,12 +3,11 @@ from __future__ import annotations
  import asyncio
  import inspect
  import logging
 -import os
- import socket
 -import sys
 -from contextlib import closing
++import socket
 +import subprocess
  from datetime import datetime, timedelta, timezone
  from functools import partial, wraps
@@ -71,7 +71,7 @@ index 89ad699..8cc1b87 100644
  from unittest.mock import AsyncMock
  from uuid import uuid4
  
-@@ -18,15 +16,15 @@ import pytest
+@@ -17,15 +16,15 @@ import pytest
  from docket import Docket, Worker
  from docket._redis import RedisConnection
  from docket.strikelist import StrikeList
@@ -89,7 +89,7 @@ index 89ad699..8cc1b87 100644
  )
  from tests._key_leak_checker import KeyCountChecker
  from tests._rotating_provider import RotatingProvider
-@@ -111,41 +109,6 @@ async def wait_for_event(
+@@ -110,41 +109,6 @@ async def wait_for_event(
      )
  
  
@@ -131,9 +131,16 @@ index 89ad699..8cc1b87 100644
  @pytest.fixture(scope="session")
  def acl_credentials(worker_id: str) -> ACLCredentials:
      """Session-scoped ACL credentials for consistent test isolation."""
-@@ -203,76 +166,43 @@ def now() -> Callable[[], datetime]:
+@@ -201,83 +165,44 @@ def now() -> Callable[[], datetime]:
+     return partial(datetime.now, timezone.utc)
  
  
+-def published_port(container: Container) -> int:
+-    """The host port that Docker published for the container's Redis."""
+-    bindings = container.attrs["NetworkSettings"]["Ports"]["6379/tcp"]  # ty: ignore[not-subscriptable]
+-    return int(bindings[0]["HostPort"])
+-
+-
  @pytest.fixture(scope="session")
 -def redis_server(
 -    worker_id: str,
@@ -171,17 +178,18 @@ index 89ad699..8cc1b87 100644
 -
 -                yield container
 -        else:
--            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
--                s.bind(("127.0.0.1", 0))
--                redis_port = s.getsockname()[1]
--
+-            # Docker picks the host port as it binds it.  A port picked here
+-            # and handed to Docker could be taken by another worker's
+-            # container in between, and Docker would refuse to start this one.
 -            with running_container(
 -                docker_client,
 -                BASE_IMAGE,
 -                container_label,
 -                "docker-entrypoint.sh redis-server &",
--                ports={"6379/tcp": redis_port},
+-                ports={"6379/tcp": None},
 -            ) as container:
+-                container.reload()
+-                redis_port = published_port(container)
 -                wait_for_redis(redis_port)
 -
 -                if ACL_ENABLED:
@@ -208,8 +216,7 @@ index 89ad699..8cc1b87 100644
 -    if CLUSTER_ENABLED:
 -        env = dict(entry.split("=", 1) for entry in redis_server.attrs["Config"]["Env"])  # ty: ignore[not-subscriptable]
 -        return tuple(int(env[f"CLUSTER_PORT_{i}"]) for i in range(3))
--    port_bindings = redis_server.attrs["HostConfig"]["PortBindings"]["6379/tcp"]  # ty: ignore[not-subscriptable]
--    return (int(port_bindings[0]["HostPort"]),)
+-    return (published_port(redis_server),)
 +    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
 +        s.bind(("127.0.0.1", 0))
 +        port = s.getsockname()[1]
