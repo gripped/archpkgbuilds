@@ -1,0 +1,40 @@
+From a9f215beb2d5a88b1c6c7dfaabc3ec68f8b334e3 Mon Sep 17 00:00:00 2001
+From: Frederik Schwan <frederik@tty42.de>
+Date: Wed, 5 Aug 2026 19:25:00 +0200
+Subject: [PATCH] conditionally disable fetching of prebuild binaries
+
+---
+ fs/Makefile | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/fs/Makefile b/fs/Makefile
+index 2f21b5ff5..284b1bdba 100644
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -11,6 +11,7 @@ CONFIG_BCACHEFS_FS := m
+ # (It logs to stderr: stdout is our "hit" or nothing.) Not on clean, which
+ # reads this file too.
+ ifneq ($(.DEFAULT_GOAL),__clean)
++ifeq ($(wildcard /etc/bcachefs/no_fetch_prebuilt),)
+ ifneq ($(BCACHEFS_VERSION),)
+ ifeq ($(shell $(CONFIG_SHELL) $(src)/scripts/fetch-module.sh '$(KERNELRELEASE)' '$(BCACHEFS_VERSION)' '$(obj)/bcachefs.ko' && echo hit),hit)
+ CONFIG_BCACHEFS_FS :=
+@@ -21,6 +22,15 @@ RUSTFLAGS_mod.o += --cfg bch_version
+ else
+ $(warning bcachefs: no BCACHEFS_VERSION - the module will carry none, and we're not looking for a prebuilt one (bcachefs-tools' 'make install_dkms' puts it in build.vars; a hand-copied kernel fs/bcachefs/ tree lacks it))
+ endif
++else
++$(warning ==============================================================================)
++$(warning WARNING: /etc/bcachefs/no_fetch_prebuilt is present)
++$(warning WARNING: prebuilt bcachefs module fetching is disabled)
++$(warning WARNING: THIS BUILD IS UNSUPPORTED BY UPSTREAM)
++$(warning WARNING: report issues with this build to your distribution's bug tracker)
++$(warning WARNING: remove /etc/bcachefs/no_fetch_prebuilt to enable supported modules)
++$(warning ==============================================================================)
++endif
+ endif
+ 
+ # Our options: from the environment (ktest, build.vars), and quota as Kconfig
+-- 
+2.56.1
+
