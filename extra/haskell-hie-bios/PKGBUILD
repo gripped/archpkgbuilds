@@ -2,25 +2,26 @@
 
 _hkgname=hie-bios
 pkgname=haskell-hie-bios
-pkgver=0.12.0
-pkgrel=263
+pkgver=0.12.1
+pkgrel=1
 pkgdesc="Set up a GHC API session"
 url="https://github.com/mpickering/hie-bios"
-license=("BSD")
+license=('BSD-3-Clause')
 arch=('x86_64')
 depends=('ghc-libs' 'haskell-aeson' 'haskell-base16-bytestring' 'haskell-co-log-core'
          'haskell-conduit' 'haskell-conduit-extra' 'haskell-cryptohash-sha1' 'haskell-exceptions'
          'haskell-extra' 'haskell-file-embed' 'haskell-optparse-applicative'
          'haskell-prettyprinter' 'haskell-temporary' 'haskell-unix-compat'
          'haskell-unordered-containers' 'haskell-yaml')
-makedepends=('ghc' 'uusi' 'haskell-tasty' 'haskell-tasty-expected-failure' 'haskell-tasty-hunit')
+makedepends=('ghc' 'haskell-tasty' 'haskell-tasty-expected-failure' 'haskell-tasty-hunit')
 checkdepends=('cabal-install')
 source=("https://hackage.haskell.org/packages/archive/$_hkgname/$pkgver/$_hkgname-$pkgver.tar.gz")
-sha512sums=('eb9effc1bab68f7d2f2f1d6c64971c48f3428e47de472ea34428c1fcfc813f65754bfa9d7708f66c54a92a8c508cafc2c700719fc609e1bb40a3baa6066798aa')
+sha512sums=('78f7719307928d5b28e987d8e683e51e84daceae7cc1614b95992aa03eaec549e98caa8aa7baddeddf3b8f35fe55046c223a4e3a301a7e158ee1203e168eddce')
 
 prepare() {
   cd $_hkgname-$pkgver
-  uusi -u aeson -u unix-compat
+  # Arch's GHC only ships dynamic libraries, so avoid vanilla library output.
+  sed -i 's|, command|, command\n            , "--disable-library-vanilla"\n            , "--enable-shared"\n            , "--enable-executable-dynamic"|' src/HIE/Bios/Cradle.hs
 
   # https://github.com/mpickering/hie-bios/issues/290
   chmod +x tests/projects/*/*.sh
@@ -45,8 +46,7 @@ build() {
 check() {
   cd $_hkgname-$pkgver
   cabal update  # Generate cabal config for tests
-  # TODO
-  runhaskell Setup test --show-details=direct || echo "Tests failed"
+  runhaskell Setup test --show-details=direct
 }
 
 package() {
