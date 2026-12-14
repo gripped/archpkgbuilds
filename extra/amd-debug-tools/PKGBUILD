@@ -2,9 +2,9 @@
 # Contributor: HurricanePootis <hurricanepootis@protonmail.com>
 
 pkgname=amd-debug-tools
-pkgver=0.2.22
+pkgver=0.3.2
 pkgrel=1
-pkgdesc="A collection of Python-based tools for debugging AMD platforms, particularly Zen-based systems."
+pkgdesc="A collection of Python-based tools for debugging AMD (and Intel) s2idle platforms"
 arch=('any')
 url="https://git.kernel.org/pub/scm/linux/kernel/git/superm1/amd-debug-tools.git"
 license=('MIT')
@@ -20,10 +20,18 @@ depends=(
   python-numpy
   python-packaging
   python-pandas
+  python-plotly
   python-pyudev
+  python-rich
   python-seaborn
   python-setuptools
   python-tabulate
+  python-textual
+)
+optdepends=(
+  'polkit: pkexec elevation from the TUI'
+  'ethtool: network WoL prerequisite checks'
+  'edid-decode: display EDID prerequisite checks'
 )
 makedepends=(
   git
@@ -34,7 +42,7 @@ makedepends=(
   python-wheel
 )
 source=("git+https://git.kernel.org/pub/scm/linux/kernel/git/superm1/amd-debug-tools.git#tag=${pkgver}")
-sha256sums=('638fdab9b33dc6b0e3c5994a9ed826d542db07c69e7fdafc64eb4b1adfb22c3e')
+sha256sums=('235056bbe0c29c30353cad1ed08890269ab882b19798c4d1c0795d6cdfae4696')
 
 build() {
   cd "$pkgname"
@@ -44,6 +52,11 @@ build() {
 package() {
   cd "$pkgname"
   python -m installer --destdir="$pkgdir/" dist/*.whl
-  install -Dm755 "$pkgdir/usr/lib/python3.14/site-packages/amd_debug/s2idle-hook" "$pkgdir/usr/lib/systemd/system-sleep/s2idle-hook"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"  
+  local site_packages=$(python -c "import site; print(site.getsitepackages()[0])")
+  rm -v "$pkgdir/$site_packages"/{launcher,test_*}.py
+  rm -rv "$pkgdir/$site_packages"/__pycache__
+  install -Dm755 "$pkgdir/$site_packages/amd_debug/s2idle-hook" "$pkgdir/usr/lib/systemd/system-sleep/s2idle-hook"
+  install -Dm644 src/amd_debug/bash/amd-s2idle "$pkgdir/usr/share/bash-completion/completions/amd-s2idle"
+  ln -s amd-s2idle "$pkgdir/usr/share/bash-completion/completions/s2idle"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
