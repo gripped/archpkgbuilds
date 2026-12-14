@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=10.1.0
-pkgrel=220
+pkgver=10.1.1
+pkgrel=2
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -19,26 +19,26 @@ depends=('ghc-libs' 'haskell-http' 'haskell-ranged-sets' 'haskell-aeson' 'haskel
          'haskell-regex-tdfa' 'haskell-retry' 'haskell-scientific' 'haskell-swagger2'
          'haskell-unordered-containers' 'haskell-vault' 'haskell-vector' 'haskell-wai'
          'haskell-wai-cors' 'haskell-wai-extra' 'haskell-wai-logger' 'haskell-warp')
-makedepends=('ghc' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doctest' 'haskell-hspec'
+makedepends=('ghc' 'git' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doctest' 'haskell-hspec'
              'haskell-hspec-wai' 'haskell-hspec-wai-json' 'haskell-monad-control'
              'haskell-pretty-simple' 'haskell-transformers-base')
 checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'python-pytest'
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
-source=("https://github.com/begriffs/postgrest/archive/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha512sums=('d642cfc23e3f11d166f4304beccc4f2b93f4d5f9b8c28ea684e45bf9181bf237edd39ffd819ac9a0f36c68387c6b78aa4d8bc528921c308eda06c43eddc1c708')
+source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver")
+sha512sums=('4fc4765797dd074ebffc0e6fa458ac10c711cc6d3f36ae0b4478d1467c89bfbe0a3dd21b02ee7594a815e5b123f029e28d83fec3deb5c382c5c6cfbe4da60fb4')
 
 prepare() {
-    cd $pkgname-$pkgver
+    cd $pkgname
     uusi -u Ranged-sets -u aeson -u auto-update -u cookie -u hasql-pool -u hasql-transaction -u hspec -u hspec-wai -u hspec-wai-json -u HTTP -u jose -u lens -u lens-aeson -u network -u optparse-applicative -u swagger2 -u warp
     # GHC 9.4+
     uusi -u base -u mtl -u text -u time
-    # hasql-pool 0.9 requires explicit acquisition and connection lifetimes.
-    # https://github.com/PostgREST/postgrest/issues/2638
+    # hasql-pool 0.10 requires explicit acquisition, lifetime and idle-time values.
+    # https://github.com/PostgREST/postgrest/commit/f9f0f79fa914ac00c11fbf7f4c558e14821e67e2
     sed -i \
-        -e 's/SQL\.acquire configDbPoolSize timeoutMilliseconds \$ toUtf8 configDbUri/SQL.acquire configDbPoolSize acquisitionTimeout 1800 $ toUtf8 configDbUri/' \
+        -e 's/SQL\.acquire configDbPoolSize timeoutMilliseconds \$ toUtf8 configDbUri/SQL.acquire configDbPoolSize acquisitionTimeout 1800 30 $ toUtf8 configDbUri/' \
         -e 's/timeoutMilliseconds = (\* oneSecond) <\$> configDbPoolAcquisitionTimeout/acquisitionTimeout = fromIntegral $ fromMaybe defaultAcquisitionTimeout configDbPoolAcquisitionTimeout/' \
         -e 's/oneSecond = 1000000/defaultAcquisitionTimeout = 10/' \
-        -e 's/P\.acquire 3 Nothing /P.acquire 3 10 60 /' \
+        -e 's/P\.acquire 3 Nothing /P.acquire 3 10 60 60 /' \
         src/PostgREST/AppState.hs test/spec/Main.hs test/spec/QueryCost.hs
     # jose 0.12 generalizes JWT headers, so select the standard signed JWT type.
     # https://github.com/frasertweedale/hs-jose/blob/v0.12/CHANGELOG.md
@@ -51,11 +51,11 @@ prepare() {
     # Hack LD_LIBRARY_PATH
     sed -e "/^    env\[\"HPCTIXFILE/a \    env[\"LD_LIBRARY_PATH\"] = \"$PWD/dist/build\"" \
         -e "/^        env\[\"HPCTIXFILE/a \        env[\"LD_LIBRARY_PATH\"] = \"$PWD/dist/build\"" \
-        -i test/io/test_io.py
+        -i test/io/postgrest.py test/io/test_cli.py
 }
 
 build() {
-    cd $pkgname-$pkgver
+    cd $pkgname
 
     runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
         --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
@@ -69,7 +69,7 @@ build() {
 }
 
 check() {
-    cd $pkgname-$pkgver
+    cd $pkgname
 
     eval $(pifpaf run postgresql --host 127.0.0.1)
     # postgresql 17 support is not yet released
@@ -87,7 +87,7 @@ check() {
 }
 
 package() {
-    cd $pkgname-$pkgver
+    cd $pkgname
 
     install -D -m744 register.sh   "${pkgdir}/usr/share/haskell/register/${pkgname}.sh"
     install -D -m744 unregister.sh "${pkgdir}/usr/share/haskell/unregister/${pkgname}.sh"
