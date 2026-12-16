@@ -1,8 +1,8 @@
 # Maintainer: David Runge <dvzrv@archlinux.org>
 
 pkgname=vim-csound
-pkgver=0.8.1
-pkgrel=4
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Csound tools for Vim"
 arch=('any')
 url="https://github.com/luisjure/csound-vim"
@@ -13,29 +13,33 @@ optdepends=('bash: for opcodelistfromcsound-z.sh'
             'csound: Use vim with csound'
             'python: for opcodelistfromcsound-z.py')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/luisjure/csound-vim/archive/v${pkgver}.tar.gz")
-sha512sums=('a87458efabcef4e3681b8f6b6325ad1fbe5b68befbf602fe858db2baf455c66c3a5b953a6aeeb28155867f7c53ae29618801c6b66a30118346069a1598b5ada1')
+sha512sums=('2e1b8301ff02028ba4e634c4de72a14bf0672cf59446a51bf6851ce1d6006afb1ce23af59ec83c2dd467e86e56fd81fdfb7c2c430afe9047d3f6b0eae6346ef7')
 
 prepare() {
   mv -v "csound-vim-$pkgver" "$pkgname-$pkgver"
 }
 
 package() {
+  local install_dirs=(
+    autoload
+    compiler
+    ftdetect
+    ftplugin
+    macros
+    plugin
+    syntax
+    templates
+    words
+  )
+  install -dm755 "$pkgdir/usr/share/vim/vimfiles/"
+
   cd "$pkgname-$pkgver"
-  # plugin
-  install -vDm 644 doc/csound.txt \
-    -t "${pkgdir}/usr/share/vim/vimfiles/doc"
-  install -vDm 644 ftdetect/csound.vim \
-    -t "${pkgdir}/usr/share/vim/vimfiles/ftdetect"
-  install -vDm 644 macros/csound{_macros,.vim} \
-    -t "${pkgdir}/usr/share/vim/vimfiles/macros"
-  install -vDm 644 plugin/csound.vim \
-    -t "${pkgdir}/usr/share/vim/vimfiles/plugin"
-  install -vDm 644 syntax/csound{_opcodes,.vim} \
-    -t "${pkgdir}/usr/share/vim/vimfiles/syntax/"
-  install -vDm 644 templates/template.csd \
-    -t "${pkgdir}/usr/share/vim/vimfiles/templates"
-  install -vDm 644 words/csound.txt \
-    -t "${pkgdir}/usr/share/vim/vimfiles/csounds"
+  for dir in "${install_dirs[@]}"; do
+      cp -r "$dir" "$pkgdir/usr/share/vim/vimfiles/"
+  done
+  find "$pkgdir/usr/share/vim/vimfiles/" -type d -exec chmod 0755 {} \;
+  find "$pkgdir/usr/share/vim/vimfiles/" -type f -exec chmod 0644 {} \;
+
   # license
   install -vDm 644 LICENSE -t "${pkgdir}/usr/share/licenses/${pkgname}"
   # docs
