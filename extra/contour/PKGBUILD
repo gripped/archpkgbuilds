@@ -2,8 +2,8 @@
 # Contributor: Vladislav Nepogodin <nepogodin.vlad@gmail.com>
 
 pkgname=contour
-pkgver=0.7.0.8982
-pkgrel=2
+pkgver=0.8.0.9335
+pkgrel=1
 pkgdesc="Modern C++ Terminal Emulator"
 arch=(x86_64)
 url="https://github.com/contour-terminal/contour"
@@ -16,7 +16,7 @@ depends=(
   libgcc
   libssh2
   libstdc++
-  libunicode
+  'libunicode>=0.9.5'
   libutempter
   libxcb
   openssl-3
@@ -25,6 +25,7 @@ depends=(
   qt6-declarative
   qt6-multimedia
   qt6-shadertools
+  systemd-libs
   wayland
   yaml-cpp
 )
@@ -44,11 +45,14 @@ makedepends=(
 optdepends=('ncurses: for contour terminfo database')
 source=(
   "$pkgname::git+$url.git#tag=v$pkgver"
+  libunicode-0.9.5.patch
 )
-sha512sums=('7c610717e8f4ef725c4187972429184163ee0af1449a041af02158be182966895f75024cd0fa2f7d786d5e9876cbe6f7fc9d0eff524be67f71e478a0f8a4e4f3')
+sha512sums=('3b0d7ec0655eba4f5fb0221d29cbcfdfa4f81cc1b433b9cef520a33d9a0a8a2de12ba349ee6e099c50e655427e9552111c8d7ed62b729c2f32cb7a6589befc05'
+            'ef59869d663df354859452759963db93a7344e338772a464fcc77e25b1016376eb711b375ba128b0fc158284a0086993ae4f97e533668de3bce7809bcbd39284')
 
 prepare() {
   cd $pkgname
+  patch -Np1 -i ../libunicode-0.9.5.patch
 }
 
 build() {
@@ -59,7 +63,7 @@ build() {
     -DOPENSSL_INCLUDE_DIR=/usr/include/openssl-3 \
     -DOPENSSL_SSL_LIBRARY=/usr/lib/openssl-3/libssl.so \
     -DOPENSSL_CRYPTO_LIBRARY=/usr/lib/openssl-3/libcrypto.so \
-    -DCONTOUR_QT_VERSION=6 \
+    -DCONTOUR_USE_CPM=OFF \
     -DCONTOUR_TESTING=ON
   cmake --build build
 }

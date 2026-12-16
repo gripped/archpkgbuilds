@@ -1,0 +1,1062 @@
+Subject: [PATCH] Handle strict UTF-8 decoding with libunicode 0.9.5
+
+Backport these two changes by Christian Parpart to Contour 0.8.0.9335.
+Omit the changes to Screen_binaryInput_test.cpp, added after this release.
+
+https://github.com/contour-terminal/contour/commit/b1ce22328ef0e2203e9014f6dc7e572e462ebddd
+https://github.com/contour-terminal/contour/commit/81581544957e140314cb285d37380b8d3ea9e3e0
+
+diff --git a/cmake/ContourThirdParties.cmake b/cmake/ContourThirdParties.cmake
+index df004c9230ab..44e7319922e6 100644
+--- a/cmake/ContourThirdParties.cmake
++++ b/cmake/ContourThirdParties.cmake
+@@ -90,7 +90,7 @@ endmacro()
+ message(STATUS "==============================================================================")
+ message(STATUS "    Contour ThirdParties: ${ContourThirdParties}")
+
+-set(LIBUNICODE_MINIMAL_VERSION "0.9.4")
++set(LIBUNICODE_MINIMAL_VERSION "0.9.5")
+ set(BOXED_CPP_MINIMAL_VERSION "1.4.3")
+ set(TERMBENCH_PRO_COMMIT_HASH "3a39a4ad592047dee3038d8bfcce84215ac55032")
+ set(CATCH_VERSION "3.4.0")
+diff --git a/src/vtbackend/grid/SoAClusterWriter.cpp b/src/vtbackend/grid/SoAClusterWriter.cpp
+index 83e66481a72f..f1f08d4e4ad3 100644
+--- a/src/vtbackend/grid/SoAClusterWriter.cpp
++++ b/src/vtbackend/grid/SoAClusterWriter.cpp
+@@ -1,6 +1,8 @@
+ // SPDX-License-Identifier: Apache-2.0
+ #include <vtbackend/grid/SoAClusterWriter.hpp>
+
++#include <vtparser/Utf8Decoding.hpp>
++
+ #include <libunicode/convert.h>
+ #include <libunicode/grapheme_segmenter.h>
+ #include <libunicode/utf8.h>
+@@ -93,28 +95,26 @@ namespace
+         unicode::grapheme_segmenter_state graphemeState {};
+         char32_t prevCodepoint = 0;
+
+-        for (auto const byte: text)
+-        {
+-            auto const result = unicode::from_utf8(utf8State, static_cast<uint8_t>(byte));
+-
+-            if (std::holds_alternative<unicode::Incomplete>(result))
+-                continue;
++        auto const writeReplacement = [&] {
++            if (col < maxCols)
++            {
++                writeCellToSoA(line, col, U'\uFFFD', 1, attrs, hyperlink);
++                ++col;
++            }
++            graphemeState = {};
++            prevCodepoint = 0;
++        };
+
+-            if (std::holds_alternative<unicode::Invalid>(result))
++        auto full = false; // the line has no room for another cell
++        auto const writeCodepoint = [&](char32_t const codepoint, vtparser::Utf8Outcome const outcome) {
++            if (outcome == vtparser::Utf8Outcome::Replaced)
+             {
+-                // Invalid UTF-8: write replacement character
+-                if (col < maxCols)
+-                {
+-                    writeCellToSoA(line, col, U'\uFFFD', 1, attrs, hyperlink);
+-                    ++col;
+-                }
+-                utf8State = {};
+-                graphemeState = {};
+-                prevCodepoint = 0;
+-                continue;
++                // Invalid UTF-8: write a replacement character. A literal U+FFFD is a character like any
++                // other.
++                writeReplacement();
++                return;
+             }
+
+-            auto const codepoint = std::get<unicode::Success>(result).value;
+             auto const charWidth = static_cast<uint8_t>(std::max(1u, unicode::width(codepoint)));
+
+             // Determine if this codepoint starts a new grapheme cluster
+@@ -131,7 +131,10 @@ namespace
+             {
+                 // Start a new cell
+                 if (col >= maxCols)
+-                    break;
++                {
++                    full = true;
++                    return;
++                }
+
+                 writeCellToSoA(line, col, codepoint, charWidth, attrs, hyperlink);
+
+@@ -187,6 +190,13 @@ namespace
+             }
+
+             prevCodepoint = codepoint;
++        };
++
++        for (auto const byte: text)
++        {
++            vtparser::decodeUtf8ByteTagged(utf8State, static_cast<uint8_t>(byte), writeCodepoint);
++            if (full)
++                break;
+         }
+
+         return col - startCol;
+diff --git a/src/vtbackend/grid/SoAClusterWriter_test.cpp b/src/vtbackend/grid/SoAClusterWriter_test.cpp
+index bcc323e57a38..df8fe5bc146b 100644
+--- a/src/vtbackend/grid/SoAClusterWriter_test.cpp
++++ b/src/vtbackend/grid/SoAClusterWriter_test.cpp
+@@ -6,11 +6,60 @@
+ #include <catch2/catch_test_macros.hpp>
+
+ #include <ranges>
++#include <string>
+ #include <string_view>
++#include <vector>
+
+ using namespace vtbackend;
+ using namespace std::string_view_literals;
+
++TEST_CASE("writeTextToSoA.ill_formed_utf8_is_replaced_and_the_byte_that_ended_it_is_kept", "[SoAWriter]")
++{
++    // A byte that cannot continue a pending character ends it with one U+FFFD, and is decoded afresh: an
++    // ASCII byte stays itself, and the lead byte of the next character starts it.
++    struct Row
++    {
++        std::string_view text;
++        std::u32string expected;
++    };
++    auto const rows = std::vector<Row> {
++        { "\xC3"
++          "A"sv,
++          U"\uFFFDA" },
++        { "\xE2\x94"
++          "A"sv,
++          U"\uFFFDA" },
++        { "\xE0\x80"
++          "A"sv,
++          U"\uFFFD\uFFFDA" },
++        { "\xE2\x94\xC3\xB6"sv, U"\uFFFD\u00F6" },
++        { "\xC0\x9B"sv, U"\uFFFD\uFFFD" },
++    };
++    for (auto const& row: rows)
++    {
++        LineSoA line;
++        initializeLineSoA(line, ColumnCount(8));
++        (void) writeTextToSoA(line, 0, row.text, GraphicsAttributes {}, HyperlinkId {}, /*asciiHint=*/false);
++        auto written = std::u32string {};
++        for (auto const column: std::views::iota(size_t { 0 }, row.expected.size()))
++            written += line.codepoints[column];
++        CHECK(written == row.expected);
++    }
++}
++
++TEST_CASE("writeTextToSoA.a_literal_replacement_character_is_a_character_like_any_other", "[SoAWriter]")
++{
++    // A well-formed U+FFFD in the text is not an ill-formed byte: a combining mark after it joins its cell.
++    LineSoA line;
++    initializeLineSoA(line, ColumnCount(8));
++    (void) writeTextToSoA(
++        line, 0, "\xEF\xBF\xBD\xCC\x81"sv, GraphicsAttributes {}, HyperlinkId {}, /*asciiHint=*/false);
++
++    CHECK(line.codepoints[0] == U'\uFFFD');
++    CHECK(line.clusterSize[0] == 2);
++    CHECK(line.codepoints[1] == 0);
++}
++
+ // =============================================================================
+ // writeTextToSoA — ASCII fast path
+ // =============================================================================
+diff --git a/src/vtbackend/links/LinkMatcher.cpp b/src/vtbackend/links/LinkMatcher.cpp
+index 62ea2adea56f..6ff5a601498e 100644
+--- a/src/vtbackend/links/LinkMatcher.cpp
++++ b/src/vtbackend/links/LinkMatcher.cpp
+@@ -4,6 +4,8 @@
+ #include <vtbackend/Logging.hpp>
+ #include <vtbackend/core/Utf8Prefix.hpp>
+
++#include <vtparser/Utf8Decoding.hpp>
++
+ #include <libunicode/codepoint_properties.h>
+ #include <libunicode/utf8.h>
+
+@@ -71,11 +73,13 @@ namespace
+         while (begin > 0 && isUtf8ContinuationByte(text[begin]))
+             --begin;
+         auto state = unicode::utf8_decoder_state {};
+-        auto result = unicode::ConvertResult { unicode::Incomplete {} };
++        auto last = vtparser::ReplacementCharacter;
+         for (auto const byte: text.substr(begin))
+-            result = unicode::from_utf8(state, static_cast<uint8_t>(byte));
+-        auto const* const decoded = std::get_if<unicode::Success>(&result);
+-        return { decoded != nullptr ? decoded->value : U'�', text.size() - begin };
++            vtparser::decodeUtf8Byte(
++                state, static_cast<uint8_t>(byte), [&](char32_t codepoint) { last = codepoint; });
++        // A character cut short at the end of the text is malformed, too.
++        return { vtparser::isDecoderIdle(state) ? last : vtparser::ReplacementCharacter,
++                 text.size() - begin };
+     }
+
+     [[nodiscard]] bool isPunctuation(char32_t codepoint) noexcept
+diff --git a/src/vtbackend/screen/AsciiText.hpp b/src/vtbackend/screen/AsciiText.hpp
+index 27a0824a2102..3b6ffa120437 100644
+--- a/src/vtbackend/screen/AsciiText.hpp
++++ b/src/vtbackend/screen/AsciiText.hpp
+@@ -63,32 +63,6 @@ constexpr auto AsciiScanBlockSize = size_t { 32 };
+     return isAsciiOnly(tail) ? text.size() : tailBegin + firstNonAscii(tail);
+ }
+
+-/// Tests whether a UTF-8 decoder that is idle where @p text begins is idle again where byte @p offset
+-/// begins, so that an ASCII byte there is a character of its own.
+-///
+-/// Mirrors unicode::from_utf8, which vtparser::decodeUtf8Byte decodes text with. A lead byte announces
+-/// as many bytes as it has leading one bits, two to four, and starts a new character even when the one
+-/// before is incomplete; every other byte that follows it, ASCII included, is taken as a continuation
+-/// byte until the character has the bytes its lead announced. So only the last lead byte among the
+-/// three bytes before @p offset can still be waiting for bytes there.
+-/// @param text   The bytes of a run, decoded from its first byte on.
+-/// @param offset An offset into @p text, at most its size.
+-/// @return true if no character is incomplete where @p offset begins.
+-[[nodiscard]] constexpr bool isDecoderIdleAt(std::string_view text, size_t offset) noexcept
+-{
+-    auto const announcedLength = [](char byte) {
+-        return static_cast<size_t>(std::countl_one(static_cast<unsigned char>(byte)));
+-    };
+-    auto const lookBehindSize = std::min(offset, size_t { 3 });
+-    auto const lookBehind = text.substr(offset - lookBehindSize, lookBehindSize) | std::views::reverse;
+-    auto const lead = std::ranges::find_if(
+-        lookBehind, [&](char byte) { return announcedLength(byte) >= 2 && announcedLength(byte) <= 4; });
+-    if (lead == lookBehind.end())
+-        return true;
+-    auto const bytesSinceLead = static_cast<size_t>(lead - lookBehind.begin()) + 1;
+-    return bytesSinceLead >= announcedLength(*lead);
+-}
+-
+ /// The shortest interior of an ASCII stretch inside mixed text that is worth a bulk write. A shorter
+ /// one costs more to set up than the per-codepoint path costs to write it. Tuned on the utf8 and
+ /// utf8sparse throughput workloads: 2 costs dense text more than it saves, 4 does not, and longer
+@@ -116,7 +90,7 @@ constexpr auto MinimumBulkAsciiStretch = size_t { 4 };
+ /// Finds the parts of a run of mixed text that may be written straight into a line as ASCII.
+ ///
+ /// Calls @p onInterior with the interior of each ASCII stretch of @p text that is long enough to repay
+-/// a bulk write and begins where the decoder is idle (isDecoderIdleAt), in order. A stretch's first byte
++/// a bulk write, in order. A stretch's first byte
+ /// is never part of its interior, because it may join the character before it (GB9b: nothing breaks
+ /// after a Prepend character); its last byte is, because whatever joins it later -- a combining mark,
+ /// VS16 -- finds it as the last cell written. Every offset handed on is a character boundary, so the
+@@ -141,7 +115,7 @@ constexpr void forEachBulkAsciiInterior(std::string_view text, size_t cellCount,
+             return;
+         auto const stretchEnd = stretchBegin + asciiPrefixLength(text.substr(stretchBegin));
+         auto const interiorBegin = stretchBegin + 1;
+-        if (stretchEnd - interiorBegin >= MinimumBulkAsciiStretch && isDecoderIdleAt(text, stretchBegin))
++        if (stretchEnd - interiorBegin >= MinimumBulkAsciiStretch)
+             onInterior(interiorBegin, stretchEnd);
+         position = stretchEnd;
+     }
+diff --git a/src/vtbackend/screen/AsciiText_test.cpp b/src/vtbackend/screen/AsciiText_test.cpp
+index d6a4b88c403d..9a2c7ea59faf 100644
+--- a/src/vtbackend/screen/AsciiText_test.cpp
++++ b/src/vtbackend/screen/AsciiText_test.cpp
+@@ -82,68 +82,6 @@ TEST_CASE("asciiPrefixLength.stopsAtTheFirstHighByte", "[AsciiText]")
+     CHECK(misses.empty());
+ }
+
+-TEST_CASE("isDecoderIdleAt.knownBytes", "[AsciiText]")
+-{
+-    struct Row
+-    {
+-        std::string_view text; ///< Decoded from its first byte; asked about its end.
+-        bool idle;             ///< Whether the decoder is idle after all of it.
+-    };
+-    auto const rows = std::array {
+-        Row { .text = ""sv, .idle = true },
+-        Row { .text = "a"sv, .idle = true },
+-        Row { .text = "\xC3"sv, .idle = false },            // a two-byte lead
+-        Row { .text = "\xC3\xA4"sv, .idle = true },         // ... and its continuation
+-        Row { .text = "\xE2\x94"sv, .idle = false },        // a three-byte character, one short
+-        Row { .text = "\xE2\x94\x82"sv, .idle = true },     // ... complete
+-        Row { .text = "\xF0\x9F\x98"sv, .idle = false },    // a four-byte character, one short
+-        Row { .text = "\xF0\x9F\x98\x80"sv, .idle = true }, // ... complete
+-        Row { .text = "\xF0"
+-                      "ab"sv,
+-              .idle = false }, // ASCII taken as continuation bytes
+-        Row { .text = "\xF0"
+-                      "abc"sv,
+-              .idle = true },                           // ... until the character is complete
+-        Row { .text = "\xFF"sv, .idle = true },         // never a lead byte
+-        Row { .text = "\x80"sv, .idle = true },         // a stray continuation byte
+-        Row { .text = "\xC3\xE2"sv, .idle = false },    // a lead byte starts over
+-        Row { .text = "\xE2\xC3\xA4"sv, .idle = true }, // ... and completes on its own
+-        Row { .text = "abc\xE2\x94\x82"
+-                      "d"sv,
+-              .idle = true },
+-    };
+-    for (auto const& row: rows)
+-    {
+-        INFO(std::format("text \"{}\"", core::escape(row.text)));
+-        CHECK(isDecoderIdleAt(row.text, row.text.size()) == row.idle);
+-    }
+-}
+-
+-TEST_CASE("isDecoderIdleAt.agreesWithTheDecoderAtEveryOffset", "[AsciiText]")
+-{
+-    // Random bytes, biased towards lead and continuation bytes, against the decoder the text paths
+-    // decode with: after every prefix, idle exactly when the parser's own test says so.
+-    constexpr auto Alphabet = std::string_view { "ab\x80\xA4\xBF\xC3\xD8\xE2\xEF\xF0\xF7\xF8\xFF" };
+-    auto misses = std::vector<std::string> {};
+-    for (auto const seed: std::views::iota(1u, 2001u))
+-    {
+-        auto rng = std::mt19937 { seed };
+-        auto text = std::string {};
+-        for ([[maybe_unused]] auto const byte: std::views::iota(0, test::drawBetween(rng, 1, 12)))
+-            text += Alphabet[static_cast<size_t>(
+-                test::drawBetween(rng, 0, static_cast<int>(Alphabet.size()) - 1))];
+-        auto decoder = unicode::utf8_decoder_state {};
+-        for (auto const offset: std::views::iota(size_t { 0 }, text.size() + 1))
+-        {
+-            if (isDecoderIdleAt(text, offset) != vtparser::isDecoderIdle(decoder))
+-                misses.push_back(std::format("seed {}: \"{}\" at {}", seed, core::escape(text), offset));
+-            if (offset < text.size())
+-                std::ignore = vtparser::decodeUtf8Byte(decoder, static_cast<uint8_t>(text[offset]));
+-        }
+-    }
+-    CHECK(misses.empty());
+-}
+-
+ TEST_CASE("isTooDenseForBulkAscii.rowsAtTheBoundary", "[AsciiText]")
+ {
+     struct Row
+@@ -232,28 +170,29 @@ TEST_CASE("forEachBulkAsciiInterior.findsTheInteriors", "[AsciiText]")
+               .text = "abcdefgh\xEF\xB8\x8F"sv,
+               .cellCount = 0,
+               .interiors = "1-8"sv },
+-        Row { .name = "a two-byte lead right before a stretch",
++        Row { .name = "a two-byte lead cut off by a stretch: its first byte ends the character",
+               .text = "\xC3"
+                       "abcdefgh"sv,
+               .cellCount = 0,
+-              .interiors = ""sv },
++              .interiors = "2-9"sv },
+         Row { .name = "a three-byte character one byte short before a stretch",
+               .text = "\xE2\x94"
+                       "abcdefgh"sv,
+               .cellCount = 0,
+-              .interiors = ""sv },
++              .interiors = "3-10"sv },
+         Row { .name = "a four-byte character one byte short before a stretch",
+               .text = "\xF0\x9F\x98"
+                       "abcdefgh"sv,
+               .cellCount = 0,
+-              .interiors = ""sv },
+-        Row { .name = "a stretch whose first byte completes a character",
++              .interiors = "4-11"sv },
++        Row { .name = "a stretch after a lead byte that its first byte broke off",
+               .text = "\xF0"
+                       "a\x80"
+                       "bcdefghij"sv,
+               .cellCount = 0,
+-              .interiors = ""sv },
+-        Row { .name = "a stretch after a character that ASCII completed",
++              .interiors = "4-12"sv },
++        Row { .name =
++                  "a stretch after a lead byte, an ASCII byte that ended it, and a stray continuation byte",
+               .text = "\xF0"
+                       "ab\x80"
+                       "cdefghij"sv,
+diff --git a/src/vtbackend/screen/Screen.cpp b/src/vtbackend/screen/Screen.cpp
+index cc19a123c286..3c892a251d06 100644
+--- a/src/vtbackend/screen/Screen.cpp
++++ b/src/vtbackend/screen/Screen.cpp
+@@ -692,16 +692,10 @@ void Screen::appendToLastCluster(char32_t codepoint)
+
+ void Screen::writeTextPerCodepoint(std::string_view text, GraphemeRun& run)
+ {
+-    // Decoded as the state machine decodes text: the bulk text path hands a byte that is not UTF-8
+-    // on inside its run, and it must become the same U+FFFD here that it becomes there.
++    // Decoded as the state machine decodes text, from an idle decoder: @p text is cut only at character
++    // boundaries, and a byte that is not well-formed UTF-8 becomes the same U+FFFD here that it does there.
+     auto utf8 = unicode::utf8_decoder_state {};
+-    for (auto const byte: text)
+-    {
+-        auto const decoded = vtparser::decodeUtf8Byte(utf8, static_cast<uint8_t>(byte));
+-        if (!decoded)
+-            continue;
+-        auto const rawCp = *decoded;
+-
++    auto const writeCodepoint = [&](char32_t const rawCp) {
+         // A wrap can scroll a different line under the cell the last write ended in, which makes the
+         // run's state stale: seed again after it, as writeTextInternal does.
+         auto const wrapPending = _cursor.wrapPending;
+@@ -715,7 +709,7 @@ void Screen::writeTextPerCodepoint(std::string_view text, GraphemeRun& run)
+             // What seeding from the glyph's cell would replay: a space, alone.
+             run.previousCodepoint = U' ';
+             unicode::grapheme_process_init(U' ', run.segmenter);
+-            continue;
++            return;
+         }
+
+         auto const codepoint = _cursor.charsets.map(rawCp);
+@@ -724,7 +718,9 @@ void Screen::writeTextPerCodepoint(std::string_view text, GraphemeRun& run)
+         else
+             appendToLastCluster(codepoint);
+         _terminal->resetInstructionCounter();
+-    }
++    };
++    for (auto const byte: text)
++        vtparser::decodeUtf8Byte(utf8, static_cast<uint8_t>(byte), writeCodepoint);
+ }
+
+ void Screen::writeTextEnd()
+diff --git a/src/vtbackend/screen/Terminal.cpp b/src/vtbackend/screen/Terminal.cpp
+index aa0b65637dd4..606c604aec6a 100644
+--- a/src/vtbackend/screen/Terminal.cpp
++++ b/src/vtbackend/screen/Terminal.cpp
+@@ -2416,8 +2416,8 @@ namespace
+         {
+             auto utf8 = unicode::utf8_decoder_state {};
+             for (auto const byte: chars)
+-                if (auto const codepoint = vtparser::decodeUtf8Byte(utf8, static_cast<uint8_t>(byte)))
+-                    writeText(*codepoint);
++                vtparser::decodeUtf8Byte(
++                    utf8, static_cast<uint8_t>(byte), [this](char32_t codepoint) { writeText(codepoint); });
+         }
+
+         void writeTextEnd() { targetScreen.writeTextEnd(); }
+diff --git a/src/vtbackend/vt/JsonString.cpp b/src/vtbackend/vt/JsonString.cpp
+index 44c712f58c18..d77a104ba35c 100644
+--- a/src/vtbackend/vt/JsonString.cpp
++++ b/src/vtbackend/vt/JsonString.cpp
+@@ -59,8 +59,8 @@ std::string jsonString(std::string_view text)
+     json.reserve(text.size() + 2);
+     auto decoder = unicode::utf8_decoder_state {};
+     for (auto const ch: text)
+-        if (auto const codePoint = vtparser::decodeUtf8Byte(decoder, static_cast<uint8_t>(ch)))
+-            appendCodePoint(json, *codePoint);
++        vtparser::decodeUtf8Byte(
++            decoder, static_cast<uint8_t>(ch), [&](char32_t codePoint) { appendCodePoint(json, codePoint); });
+     json += '"';
+     return json;
+ }
+diff --git a/src/vtbackend/vt/JsonString_test.cpp b/src/vtbackend/vt/JsonString_test.cpp
+index 5c99d72e3b36..3e1badfeebf0 100644
+--- a/src/vtbackend/vt/JsonString_test.cpp
++++ b/src/vtbackend/vt/JsonString_test.cpp
+@@ -39,6 +39,19 @@ constexpr auto JsonStringCases = std::array {
+                              "b",
+                      .expected = "\"a\xEF\xBF\xBD"
+                                  "b\"" },
++    JsonStringCase { .name = "an overlong ESC is not an ESC: one U+FFFD per byte",
++                     .text = "a\xC0\x9B"
++                             "b",
++                     .expected = "\"a\xEF\xBF\xBD\xEF\xBF\xBD"
++                                 "b\"" },
++    JsonStringCase { .name = "a surrogate is not decoded",
++                     .text = "\xED\xA0\x80",
++                     .expected = "\"\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\"" },
++    JsonStringCase { .name = "a lead byte cut off by ASCII keeps the ASCII",
++                     .text = "\xE4\xB8"
++                             "x",
++                     .expected = "\"\xEF\xBF\xBD"
++                                 "x\"" },
+     JsonStringCase { .name = "nothing", .text = "", .expected = R"("")" },
+ };
+
+diff --git a/src/vtparser/Parser-impl.hpp b/src/vtparser/Parser-impl.hpp
+index c4d2fde144c7..0e7aad5e94e5 100644
+--- a/src/vtparser/Parser-impl.hpp
++++ b/src/vtparser/Parser-impl.hpp
+@@ -11,6 +11,7 @@
+ #include <iterator>
+ #include <ranges>
+ #include <string_view>
++#include <tuple>
+
+ #include <tracy/Tracy.hpp>
+
+@@ -472,7 +473,7 @@ auto Parser<EventListener, TraceStateChanges>::takePlainStringRun(char const* be
+     // Every byte of the run is ASCII, and the state machine abandons a pending multi-byte sequence
+     // at any byte that is not a continuation byte. Skipping it must not skip that, or an 8-bit ST
+     // after the run would still be taken for a continuation byte and the string would never end.
+-    _stringUtf8Pending = 0;
++    _stringUtf8 = {};
+
+     putPayload(std::string_view { begin, byteCount });
+     return byteCount;
+@@ -573,6 +574,18 @@ void Parser<EventListener, TraceStateChanges>::processOnceViaStateMachine(uint8_
+ {
+     ParserTable static constexpr Table = ParserTable::get();
+
++    // A character left incomplete ends at the first byte that cannot continue it -- a C0 control, ESC, ASCII,
++    // the lead byte of the next character, or a continuation byte its lead does not allow -- printing U+FFFD
++    // for what there was; the byte itself is then judged on its own, from an idle decoder (an 8-bit CSI after
++    // a cut-off character is still a CSI). Without this the pending state outlives control functions and
++    // even a reset, and the next printable byte is taken as the old character's continuation.
++    if (!isDecoderIdle(_scanState.utf8) && !canContinueUtf8(_scanState.utf8, ch))
++    {
++        _scanState.utf8 = {};
++        _eventListener.print(vtparser::ReplacementCharacter);
++        _scanState.lastCodepointHint = vtparser::ReplacementCharacter;
++    }
++
+     // VT52 has its own escape grammar. processVT52() consumes the byte when it is part of a VT52
+     // command (ESC, the command letter, or the ESC Y coordinates); a byte it does not consume (a
+     // printable or a C0 control in VT52 ground) falls through to the normal Ground handling below.
+@@ -585,17 +598,17 @@ void Parser<EventListener, TraceStateChanges>::processOnceViaStateMachine(uint8_
+     // told apart from the content.
+     if (isStringCollectingState(_state))
+     {
+-        // A byte only advances an in-progress multi-byte sequence when it is a genuine UTF-8
+-        // continuation byte (0x80-0xBF). Trusting the pending count alone is a desync bug: a malformed
+-        // lead (a lead byte not followed by continuation bytes) would keep the count > 0 and let it
+-        // mask a following 8-bit ST as content, so the string would never terminate. On any
+-        // non-continuation byte, abandon the sequence and judge this byte on its own.
+-        auto const isContinuationByte = (ch & 0xC0) == 0x80;
+-        if (_stringUtf8Pending != 0 && isContinuationByte)
+-            --_stringUtf8Pending; // a continuation byte; fall through to collect it
++        // A byte only advances an in-progress multi-byte sequence when it can continue it: a genuine UTF-8
++        // continuation byte (0x80-0xBF), in the range its position allows. Trusting a pending count alone
++        // is a desync bug: a malformed lead (a lead byte not followed by continuation bytes, or by one its
++        // lead does not allow, such as E0 9C) would mask a following 8-bit ST as content, so the string
++        // would never terminate. On any other byte, abandon the sequence and judge this byte on its own.
++        if (!isDecoderIdle(_stringUtf8) && canContinueUtf8(_stringUtf8, ch))
++            std::ignore =
++                unicode::from_utf8(_stringUtf8, ch); // a continuation byte; fall through to collect it
+         else
+         {
+-            _stringUtf8Pending = 0;
++            _stringUtf8 = {};
+             if (ch == 0x9C)
+             {
+                 // 8-bit ST at a character boundary: leave the string exactly as the 7-bit ESC \ does.
+@@ -604,12 +617,9 @@ void Parser<EventListener, TraceStateChanges>::processOnceViaStateMachine(uint8_
+                 handle(ActionClass::Enter, Table.entryEvents[static_cast<size_t>(State::Ground)], ch);
+                 return;
+             }
+-            if (ch >= 0xF0)
+-                _stringUtf8Pending = 3; // start of a 4-byte UTF-8 sequence
+-            else if (ch >= 0xE0)
+-                _stringUtf8Pending = 2; // 3-byte
+-            else if (ch >= 0xC0)
+-                _stringUtf8Pending = 1; // 2-byte
++            if (ch >= 0xC0)
++                // A lead byte begins a character; one that no well-formed text has leaves the decoder idle.
++                std::ignore = unicode::from_utf8(_stringUtf8, ch);
+         }
+     }
+
+@@ -814,12 +824,18 @@ void Parser<EventListener, TraceStateChanges>::printUtf8Byte(char ch)
+         return;
+     }
+
+-    auto const codepoint = decodeUtf8Byte(_scanState.utf8, byte);
+-    if (!codepoint)
++    // The common byte, ASCII at a character boundary, needs no decoding.
++    if (byte < 0x80 && isDecoderIdle(_scanState.utf8)) [[likely]]
++    {
++        _eventListener.print(static_cast<char32_t>(byte));
++        _scanState.lastCodepointHint = byte;
+         return;
++    }
+
+-    _eventListener.print(*codepoint);
+-    _scanState.lastCodepointHint = *codepoint;
++    decodeUtf8Byte(_scanState.utf8, byte, [this](char32_t codepoint) {
++        _eventListener.print(codepoint);
++        _scanState.lastCodepointHint = codepoint;
++    });
+ }
+
+ template <ParserEventsConcept EventListener, bool TraceStateChanges>
+@@ -834,7 +850,7 @@ void Parser<EventListener, TraceStateChanges>::handle(ActionClass actionClass,
+     {
+         case Action::GroundStart:
+             _scanState.lastCodepointHint = 0;
+-            _stringUtf8Pending = 0; // a string can only start from Ground, so this is a clean slate
++            _stringUtf8 = {}; // a string can only start from Ground, so this is a clean slate
+             break;
+         case Action::Clear: _eventListener.clear(); break;
+         case Action::CollectLeader: _eventListener.collectLeader(ch); break;
+diff --git a/src/vtparser/Parser.hpp b/src/vtparser/Parser.hpp
+index a3fabcfdfa7a..e3e870f5ea07 100644
+--- a/src/vtparser/Parser.hpp
++++ b/src/vtparser/Parser.hpp
+@@ -851,10 +851,11 @@ class Parser
+     BulkScan _bulkScan = BulkScan::Enabled;
+     unicode::scan_state _scanState {};
+
+-    /// UTF-8 continuation bytes still expected while collecting a string (OSC/APC/PM/DCS/SOS). String
+-    /// content may be UTF-8, so an 8-bit ST (0x9C) terminates a string only when this is zero -- at a
+-    /// character boundary; otherwise 0x9C is a legitimate continuation byte (e.g. inside U+2705).
+-    unsigned _stringUtf8Pending = 0;
++    /// The UTF-8 character being collected while collecting a string (OSC/APC/PM/DCS/SOS). String
++    /// content may be UTF-8, so an 8-bit ST (0x9C) terminates a string only when this is idle -- at a
++    /// character boundary; otherwise 0x9C is a legitimate continuation byte (e.g. inside U+2705), unless
++    /// the lead byte does not allow it as its second byte (E0 9C is not a character).
++    unicode::utf8_decoder_state _stringUtf8 {};
+
+     /// The start of the fragment parseFragment() is parsing, or was parsing last.
+     char const* _fragmentBegin = nullptr;
+diff --git a/src/vtparser/Parser_test.cpp b/src/vtparser/Parser_test.cpp
+index 22dea026c893..a3c0466a4b56 100644
+--- a/src/vtparser/Parser_test.cpp
++++ b/src/vtparser/Parser_test.cpp
+@@ -4,6 +4,8 @@
+ #include <vtparser/ParserEvents.hpp>
+ #include <vtparser/Utf8Decoding.hpp>
+
++#include <core/Escape.hpp>
++
+ #include <libunicode/convert.h>
+ #include <libunicode/utf8.h>
+
+@@ -53,6 +55,25 @@ class MockParserEvents final: public vtparser::NullParserEvents
+     void dispatchPM() override { pm += "}"; }
+ };
+
++/// What feeding @p byte to @p state settles: nothing, one codepoint, or two where it ends an ill-formed
++/// character.
++std::u32string feed(unicode::utf8_decoder_state& state, uint8_t byte)
++{
++    auto settled = std::u32string {};
++    vtparser::decodeUtf8Byte(state, byte, [&](char32_t codepoint) { settled += codepoint; });
++    return settled;
++}
++
++/// What @p bytes decode to, a byte at a time, and whether the decoder is idle at the end.
++std::u32string decodeAll(std::string_view bytes)
++{
++    auto state = unicode::utf8_decoder_state {};
++    auto codepoints = std::u32string {};
++    for (auto const byte: bytes)
++        codepoints += feed(state, static_cast<uint8_t>(byte));
++    return codepoints;
++}
++
+ /// @p text decoded the way the state machine decodes it, a byte that is not UTF-8 as U+FFFD. The bulk
+ /// text path hands such a byte on as it came, inside its run of text.
+ std::u32string decodedAsTheStateMachineDoes(std::string_view text)
+@@ -60,8 +81,7 @@ std::u32string decodedAsTheStateMachineDoes(std::string_view text)
+     auto state = unicode::utf8_decoder_state {};
+     auto codepoints = std::u32string {};
+     for (auto const ch: text)
+-        if (auto const codepoint = vtparser::decodeUtf8Byte(state, static_cast<uint8_t>(ch)))
+-            codepoints += *codepoint;
++        codepoints += feed(state, static_cast<uint8_t>(ch));
+     return codepoints;
+ }
+
+@@ -97,6 +117,107 @@ TEST_CASE("Parser.utf8_single", "[Parser]")
+     REQUIRE(textListener.text == "\xC3\xB6");
+ }
+
++TEST_CASE("Parser.IncompleteUtf8_EndsAtAByteThatCannotContinueIt", "[Parser]")
++{
++    // #2209: a character cut off by another byte is replaced by U+FFFD, and that byte is then handled as
++    // itself, never taken as the character's continuation.
++    constexpr auto Replacement = "\xEF\xBF\xBD"sv;
++    struct Row
++    {
++        std::string_view input;
++        std::string expectedText;
++    };
++    auto const rows = std::vector<Row> {
++        { "\xE5\xAF"
++          "a"sv,
++          std::string(Replacement) + "a" }, // ASCII
++        { "\xE5\xAF\n"
++          "x"sv,
++          std::string(Replacement) + "x" }, // a C0 control
++        { "\xE5\xAF\x1b"
++          "c"
++          "alive"sv,
++          std::string(Replacement) + "alive" },                          // ESC, here RIS
++        { "\xE5\xAF\xC3\xB6"sv, std::string(Replacement) + "\xC3\xB6" }, // the next lead byte
++        { "\xE5\xAF\xE5\xAF\xA1"sv, std::string(Replacement) + "\xE5\xAF\xA1" },
++        { "\xC3"
++          "ab"sv,
++          std::string(Replacement) + "ab" },
++    };
++    for (auto const& row: rows)
++    {
++        INFO(core::escape(row.input));
++        MockParserEvents listener;
++        auto p = vtparser::Parser<vtparser::ParserEvents>(listener);
++        p.parseFragment(row.input);
++        CHECK(listener.text == row.expectedText);
++    }
++}
++
++TEST_CASE("Parser.IncompleteUtf8_EndsAtAByteInTheNextRead", "[Parser]")
++{
++    MockParserEvents listener;
++    auto p = vtparser::Parser<vtparser::ParserEvents>(listener);
++    p.parseFragment("\xE5\xAF"sv);
++    p.parseFragment("\033"
++                    "calive"sv);
++    CHECK(listener.text
++          == "\xEF\xBF\xBD"
++             "alive");
++
++    // The same when the first read went through the bulk text scanner: text, then the cut-off character.
++    MockParserEvents scanned;
++    auto q = vtparser::Parser<vtparser::ParserEvents>(scanned);
++    q.parseFragment("x\xE5\xAF"sv);
++    CHECK(scanned.text == "x");
++    q.parseFragment("\033"
++                    "calive"sv);
++    CHECK(scanned.text
++          == "x\xEF\xBF\xBD"
++             "alive");
++}
++
++TEST_CASE("Parser.String_IllFormedUtf8_DoesNotHideThe8bitST", "[Parser]")
++{
++    // 0x9C is a valid continuation byte (U+2705 is E2 9C 85) but not after E0, whose second byte is A0..BF:
++    // E0 9C is no character, so the 9C is an ST and ends the string.
++    struct Recording final: public vtparser::NullParserEvents
++    {
++        std::string events;
++        void print(char32_t ch) override { events += static_cast<char>(ch); }
++        size_t print(std::string_view chars, size_t) override
++        {
++            events += chars;
++            return 0;
++        }
++        void startOSC() override { events += "{"; }
++        void putOSC(char ch) override { events += ch; }
++        void dispatchOSC() override { events += "}"; }
++    };
++    auto const check = [](std::string_view input, std::string_view expected) {
++        INFO(core::escape(input));
++        auto listener = Recording {};
++        auto p = vtparser::Parser<vtparser::ParserEvents>(listener);
++        p.parseFragment(input);
++        CHECK(listener.events == expected);
++    };
++    check("\033]2;a\xE0\x9C"
++          "X"sv,
++          "{2;a\xE0}X");
++    check("\033]2;a\xC0\x9C"
++          "X"sv,
++          "{2;a\xC0}X");
++    check("\033]2;a\xF4\x9C"
++          "X"sv,
++          "{2;a\xF4}X");
++    // Where it is a continuation byte, it stays content.
++    check("\033]2;a\xE2\x9C\x85"
++          "b\x9C"
++          "X"sv,
++          "{2;a\xE2\x9C\x85"
++          "b}X");
++}
++
+ TEST_CASE("Parser.PM")
+ {
+     MockParserEvents listener;
+@@ -261,8 +382,8 @@ TEST_CASE("Utf8Decoding.anAsciiByteDecodesAsFromUtf8Does", "[Parser]")
+         REQUIRE(std::holds_alternative<unicode::Success>(expected));
+
+         auto viaHelper = unicode::utf8_decoder_state {};
+-        CHECK(vtparser::decodeUtf8Byte(viaHelper, static_cast<uint8_t>(byte))
+-              == std::get<unicode::Success>(expected).value);
++        CHECK(feed(viaHelper, static_cast<uint8_t>(byte))
++              == std::u32string { std::get<unicode::Success>(expected).value });
+         CHECK(viaHelper.expectedLength == 0);
+         CHECK(viaFromUtf8.expectedLength == 0);
+     }
+@@ -271,10 +392,10 @@ TEST_CASE("Utf8Decoding.anAsciiByteDecodesAsFromUtf8Does", "[Parser]")
+ TEST_CASE("Utf8Decoding.everythingElseIsFromUtf8sDecision", "[Parser]")
+ {
+     auto state = unicode::utf8_decoder_state {};
+-    CHECK(vtparser::decodeUtf8Byte(state, 0xE2) == std::nullopt); // a character begins
+-    CHECK(vtparser::decodeUtf8Byte(state, 0x94) == std::nullopt);
+-    CHECK(vtparser::decodeUtf8Byte(state, 0x82) == U'│');
+-    CHECK(vtparser::decodeUtf8Byte(state, 0xFF) == vtparser::ReplacementCharacter); // never UTF-8
++    CHECK(feed(state, 0xE2).empty()); // a character begins
++    CHECK(feed(state, 0x94).empty());
++    CHECK(feed(state, 0x82) == U"│");
++    CHECK(feed(state, 0xFF) == U"\uFFFD"); // never UTF-8
+     CHECK(state.expectedLength == 0);
+ }
+
+@@ -282,22 +403,109 @@ TEST_CASE("Utf8Decoding.idleOnlyAtACharacterBoundary", "[Parser]")
+ {
+     auto state = unicode::utf8_decoder_state {};
+     CHECK(vtparser::isDecoderIdle(state));
+-    std::ignore = vtparser::decodeUtf8Byte(state, 0xF0); // a 4-byte character begins
++    std::ignore = feed(state, 0xF0); // a 4-byte character begins
+     CHECK_FALSE(vtparser::isDecoderIdle(state));
+-    std::ignore = vtparser::decodeUtf8Byte(state, 0x9F);
+-    std::ignore = vtparser::decodeUtf8Byte(state, 0x98);
++    std::ignore = feed(state, 0x9F);
++    std::ignore = feed(state, 0x98);
+     CHECK_FALSE(vtparser::isDecoderIdle(state));
+-    std::ignore = vtparser::decodeUtf8Byte(state, 0x80); // U+1F600 is complete
++    std::ignore = feed(state, 0x80); // U+1F600 is complete
+     CHECK(vtparser::isDecoderIdle(state));
+
+-    // Why idleness matters: after a lead byte, from_utf8 takes an ASCII byte as the continuation byte
+-    // and folds it into the pending character, so 0xC3 'a' decodes to U+00E1 rather than to 'a'.
+-    std::ignore = vtparser::decodeUtf8Byte(state, 0xC3);
++    // Why idleness matters: after a lead byte, a bare from_utf8 takes an ASCII byte as the continuation
++    // byte and folds it into the pending character, so 0xC3 'a' would decode to U+00E1 rather than to
++    // 'a'. The decoder ends the character first, and decodes the 'a' on its own.
++    std::ignore = feed(state, 0xC3);
+     CHECK_FALSE(vtparser::isDecoderIdle(state));
+-    CHECK(vtparser::decodeUtf8Byte(state, 'a') == U'á');
++    CHECK(feed(state, 'a') == U"\uFFFDa");
+     CHECK(vtparser::isDecoderIdle(state));
+ }
+
++TEST_CASE("Utf8Decoding.illFormedSequencesAreReplacedPerMaximalSubpart", "[Parser]")
++{
++    // Unicode's Table 3-7: the second byte after E0, ED, F0 and F4 is restricted, and C0, C1 and F5..FF are
++    // never valid. Overlong forms, surrogates, and values above U+10FFFF must not decode (#2211).
++    struct Row
++    {
++        std::string_view bytes;
++        std::u32string expected;
++    };
++    auto const rows = std::vector<Row> {
++        { "\xC0\x80"sv, U"\uFFFD\uFFFD" },           // overlong NUL
++        { "\xC1\xBF"sv, U"\uFFFD\uFFFD" },           // overlong DEL
++        { "\xC0\x9B"sv, U"\uFFFD\uFFFD" },           // overlong ESC
++        { "\xE0\x80\xAF"sv, U"\uFFFD\uFFFD\uFFFD" }, // overlong '/'
++        { "\xE0\x9F\xBF"sv, U"\uFFFD\uFFFD\uFFFD" }, // overlong U+07FF
++        { "\xED\xA0\x80"sv, U"\uFFFD\uFFFD\uFFFD" }, // surrogate U+D800
++        { "\xED\xBF\xBF"sv, U"\uFFFD\uFFFD\uFFFD" }, // surrogate U+DFFF
++        { "\xF0\x80\x80\x80"sv, U"\uFFFD\uFFFD\uFFFD\uFFFD" },
++        { "\xF0\x8F\xBF\xBF"sv, U"\uFFFD\uFFFD\uFFFD\uFFFD" },
++        { "\xF4\x90\x80\x80"sv, U"\uFFFD\uFFFD\uFFFD\uFFFD" }, // above U+10FFFF
++        { "\xF5\x80\x80\x80"sv, U"\uFFFD\uFFFD\uFFFD\uFFFD" },
++        { "\xF7\xBF\xBF\xBF"sv, U"\uFFFD\uFFFD\uFFFD\uFFFD" },
++        { "\xFF"sv, U"\uFFFD" },
++        { "\xFE"sv, U"\uFFFD" },
++        { "\xE0\x80\x41"sv, U"\uFFFD\uFFFDA" }, // E0, then 80, then 'A'
++        { "\xE0\xA0\x41"sv, U"\uFFFDA" },       // E0 A0 is a maximal subpart
++        { "\xF0\x90\x80\x41"sv, U"\uFFFDA" },
++        { "\xF4\x8F\xC3\xB6"sv, U"\uFFFD\u00F6" }, // cut off by the next lead byte
++    };
++    for (auto const& row: rows)
++    {
++        INFO(core::escape(row.bytes));
++        CHECK(decodeAll(row.bytes) == row.expected);
++    }
++}
++
++TEST_CASE("Utf8Decoding.wellFormedBoundaryValuesStillDecode", "[Parser]")
++{
++    struct Row
++    {
++        std::string_view bytes;
++        char32_t expected;
++    };
++    auto const rows = std::vector<Row> {
++        { "\xC2\x80"sv, 0x0080 },          { "\xDF\xBF"sv, 0x07FF },           { "\xE0\xA0\x80"sv, 0x0800 },
++        { "\xED\x9F\xBF"sv, 0xD7FF },      { "\xEE\x80\x80"sv, 0xE000 },       { "\xEF\xBF\xBF"sv, 0xFFFF },
++        { "\xF0\x90\x80\x80"sv, 0x10000 }, { "\xF4\x8F\xBF\xBF"sv, 0x10FFFF },
++    };
++    for (auto const& row: rows)
++    {
++        INFO(core::escape(row.bytes));
++        CHECK(decodeAll(row.bytes) == std::u32string { row.expected });
++    }
++}
++
++TEST_CASE("Parser.IllFormedUtf8_ByteThatBrokeTheSequenceIsProcessedAsItself", "[Parser]")
++{
++    // An 8-bit CSI after E0 is not E0's second byte, so it is a CSI, not swallowed text.
++    struct Recording final: public vtparser::NullParserEvents
++    {
++        std::string events;
++        void print(char32_t ch) override
++        {
++            events += ch == 0xFFFD ? std::string { "<FFFD>" } : std::string { static_cast<char>(ch) };
++        }
++        size_t print(std::string_view s, size_t) override
++        {
++            events += s;
++            return 0;
++        }
++        void dispatchCSI(char function) override { events += std::format("<CSI {}>", function); }
++    };
++    auto listener = Recording {};
++    auto p = vtparser::Parser<vtparser::ParserEvents>(listener);
++    p.parseFragment("\xE0\x9B"
++                    "1mX"sv);
++    CHECK(listener.events == "<FFFD><CSI m>X");
++
++    // An overlong ESC is not an ESC.
++    auto overlong = Recording {};
++    auto q = vtparser::Parser<vtparser::ParserEvents>(overlong);
++    q.parseFragment("\xC0\x9B"
++                    "1mX"sv);
++    CHECK(overlong.events == "<FFFD><CSI m>X"); // C0 is one replacement; the 9B is the CSI it is
++}
++
+ TEST_CASE("Parser.BulkText_ZeroWidthAfterAsciiBase", "[Parser]")
+ {
+     // Zero COLUMNS is not zero BYTES. scan_text() splits a run at the ASCII/non-ASCII boundary, and a
+@@ -425,6 +633,9 @@ class EventRecorder final: public vtparser::NullParserEvents
+     void print(char32_t codepoint) override { _text += codepoint; }
+     size_t print(std::string_view chars, size_t /*cellCount*/) override
+     {
++        // The bulk path hands on text only where the state machine would decode it without a replacement.
++        auto const decoded = decodedAsTheStateMachineDoes(chars);
++        REQUIRE(unicode::convert_to<char>(std::u32string_view { decoded }) == chars);
+         _text += decodedAsTheStateMachineDoes(chars);
+         return 0;
+     }
+@@ -721,6 +932,8 @@ TEST_CASE("Parser.BulkScan.KnownStreamsMatchTheStateMachine", "[Parser][BulkScan
+         "0;t\x9C"
+         "Z"sv,                                           // 8-bit CSI, 8-bit OSC and ST
+         "\xE2\x94\x82\xE2\x94\x82 x \xF0\x9F\x98\x80"sv, // multi-byte text, split mid-character
++        "x\xC0"sv,  // a lead byte no text has, as the last byte of a read
++        "ab\xF5"sv, // ... likewise
+     }));
+     checkEveryTwoWaySplit(input);
+ }
+@@ -732,7 +945,7 @@ TEST_CASE("Parser.BulkScan.ReadsEndingInsideIllFormedUtf8MatchTheStateMachine",
+     // from there, in the middle of a stretch of ASCII, of mixed text, or on its own.
+     auto const input = GENERATE(values<std::string_view>({
+         "\xE2"
+-        "abcdefghijklmnopqrstuvwxyz tail"sv, // a lead byte, then ASCII it takes for continuation bytes
++        "abcdefghijklmnopqrstuvwxyz tail"sv, // a lead byte, then ASCII, which ends it
+         "head abcdefghijklmnopqrstuvwxyz\xF0\x9F"
+         " tail"sv,                                               // a stretch, then a four-byte lead cut short
+         "w\xC3\xB6rld \xC3 abcdefghijklmnopqrstuvwxyz"sv,        // mixed text, a lead cut short, a stretch
+diff --git a/src/vtparser/Utf8Decoding.hpp b/src/vtparser/Utf8Decoding.hpp
+index 46647dc3681b..330159723cef 100644
+--- a/src/vtparser/Utf8Decoding.hpp
++++ b/src/vtparser/Utf8Decoding.hpp
+@@ -3,8 +3,10 @@
+
+ #include <libunicode/utf8.h>
+
++#include <concepts>
+ #include <cstdint>
+-#include <optional>
++#include <string_view>
++#include <type_traits>
+ #include <variant>
+
+ namespace vtparser
+@@ -15,10 +17,8 @@ inline constexpr auto ReplacementCharacter = char32_t { 0xFFFD };
+
+ /// Tells whether @p state sits at a character boundary, with no multi-byte sequence pending.
+ ///
+-/// Every shortcut that hands ASCII on without decoding it must ask this first. A decoder that has
+-/// seen a lead byte takes the next byte as a continuation byte, even an ASCII one, and folds it into
+-/// the pending character: 0xC3 followed by 'a' decodes to U+00E1, and no 'a' is printed. Only an
+-/// idle decoder treats an ASCII byte as the character it is.
++/// Every shortcut that hands ASCII on without decoding it must ask this first: after a lead byte the
++/// decoder ends the pending character with U+FFFD before an ASCII byte, which a shortcut would skip.
+ /// @param state The decoder state to inspect.
+ /// @return Whether no character is pending in @p state.
+ [[nodiscard]] constexpr bool isDecoderIdle(unicode::utf8_decoder_state const& state) noexcept
+@@ -26,29 +26,86 @@ inline constexpr auto ReplacementCharacter = char32_t { 0xFFFD };
+     return state.expectedLength == 0;
+ }
+
++/// Tells whether the pending character of @p state can go on with @p byte. An idle decoder has nothing to
++/// continue, so every byte it is asked about can.
++/// @param state The decoder state.
++/// @param byte  The next byte.
++/// @return Whether libunicode's strict decoder takes @p byte as the next byte of the pending character.
++[[nodiscard]] inline bool canContinueUtf8(unicode::utf8_decoder_state const& state, uint8_t byte) noexcept
++{
++    auto probe = state;
++    return !std::holds_alternative<unicode::Invalid>(unicode::from_utf8(probe, byte));
++}
++
++/// Whether a codepoint decodeUtf8ByteTagged() settled was in the text, or stands in for ill-formed bytes.
++enum class Utf8Outcome : uint8_t
++{
++    Decoded, ///< Decoded from well-formed UTF-8: a literal U+FFFD is this, and is a character like any other.
++    Replaced, ///< ReplacementCharacter for one maximal subpart of ill-formed UTF-8.
++};
++
+ /// Feeds one byte of UTF-8 text to @p state: the one decoding policy for text, shared by the state
+-/// machine, which prints what this returns, and by every consumer of the bulk text path, which hands a
+-/// byte that is not UTF-8 on as it came, inside its run.
++/// machine and by every consumer of the bulk text path, which hands a byte that is not UTF-8 on as it
++/// came, inside its run.
++///
++/// libunicode decodes well-formed UTF-8 only (Unicode's Table 3-7): overlong forms, surrogates and values
++/// above U+10FFFF are never decoded. Text is replaced as Unicode asks for ill-formed UTF-8, one U+FFFD for
++/// each maximal subpart. A pending character ends at the first byte that cannot continue it; that byte is
++/// then decoded afresh, so 0xE0 0x80 0x41 gives two U+FFFD and an 'A'. libunicode consumes such a byte
++/// only when it starts the next character (C2..F4); any other is fed again here, from an idle decoder.
+ ///
+-/// An ASCII byte reaching an idle decoder is returned as it is, without calling unicode::from_utf8:
+-/// that is from_utf8's own first branch, and the decoder stays idle. Every other byte, and every byte
+-/// of a pending character, goes through from_utf8. The shortcut exists because from_utf8 is out of
+-/// line in libunicode and this runs once per byte of every non-ASCII run of text.
++/// An ASCII byte reaching an idle decoder is emitted as it is, without calling unicode::from_utf8:
++/// that is from_utf8's own first branch, and the decoder stays idle. The shortcut exists because
++/// from_utf8 is out of line in libunicode and this runs once per byte of every non-ASCII run of text.
++/// @param state The decoder state, carried from byte to byte; idle at the start of a run.
++/// @param byte  The next byte of text.
++/// @param sink  Called with each codepoint @p byte settles and whether it was decoded or replaced -- none
++///              while a character is still incomplete, up to two when it ends an ill-formed one:
++///              ReplacementCharacter, and its own.
++template <std::invocable<char32_t, Utf8Outcome> Sink>
++void decodeUtf8ByteTagged(unicode::utf8_decoder_state& state, uint8_t byte, Sink const& sink) noexcept(
++    std::is_nothrow_invocable_v<Sink const&, char32_t, Utf8Outcome>)
++{
++    // One call of @p sink, in one place, so that a large sink is inlined once and not once per outcome; and a
++    // loop, not recursion, so that the whole function can be inlined into the loop that feeds it. (An ASCII
++    // fast path with a call of its own makes the sink inline twice, which costs the utf8 workload 3.7%.)
++    for (;;)
++    {
++        auto const expectedBefore = state.expectedLength;
++        auto codepoint = char32_t { byte };
++        auto outcome = Utf8Outcome::Decoded;
++        auto feedAgain = false;
++        if (expectedBefore != 0 || byte >= 0x80)
++        {
++            auto const result = unicode::from_utf8(state, byte);
++            if (std::holds_alternative<unicode::Incomplete>(result))
++                return;
++            if (auto const* const success = std::get_if<unicode::Success>(&result))
++                codepoint = success->value;
++            else
++            {
++                codepoint = ReplacementCharacter;
++                outcome = Utf8Outcome::Replaced;
++                // Inside a character, a byte that does not start the next one was not consumed.
++                feedAgain = unicode::from_utf8_left_byte_unconsumed(expectedBefore, state);
++            }
++        }
++        sink(codepoint, outcome);
++        if (!feedAgain)
++            return;
++    }
++}
++
++/// decodeUtf8ByteTagged() for a sink that takes the codepoints alone, a replacement included.
+ /// @param state The decoder state, carried from byte to byte; idle at the start of a run.
+ /// @param byte  The next byte of text.
+-/// @return The codepoint @p byte completes: ReplacementCharacter for an invalid sequence, nothing while
+-///         a character is still incomplete.
+-[[nodiscard]] inline std::optional<char32_t> decodeUtf8Byte(unicode::utf8_decoder_state& state,
+-                                                            uint8_t byte) noexcept
++/// @param sink  Called with each codepoint @p byte settles.
++template <std::invocable<char32_t> Sink>
++void decodeUtf8Byte(unicode::utf8_decoder_state& state,
++                    uint8_t byte,
++                    Sink const& sink) noexcept(std::is_nothrow_invocable_v<Sink const&, char32_t>)
+ {
+-    if (isDecoderIdle(state) && byte < 0x80)
+-        return char32_t { byte };
+-    auto const result = unicode::from_utf8(state, byte);
+-    if (std::holds_alternative<unicode::Incomplete>(result))
+-        return std::nullopt;
+-    if (auto const* const success = std::get_if<unicode::Success>(&result))
+-        return success->value;
+-    return ReplacementCharacter;
++    decodeUtf8ByteTagged(state, byte, [&sink](char32_t codepoint, Utf8Outcome) { sink(codepoint); });
+ }
+
+ } // namespace vtparser
