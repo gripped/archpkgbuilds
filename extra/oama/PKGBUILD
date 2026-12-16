@@ -1,0 +1,56 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=oama
+# 0.20.0 and later require GHC 9.12 for MultilineStrings.
+pkgver=0.19.0
+pkgrel=5
+pkgdesc="OAuth2 credential manager for email clients"
+url="https://github.com/pdobsan/oama"
+license=('BSD-3-Clause')
+arch=('x86_64')
+depends=('ghc-libs' 'haskell-aeson' 'haskell-hsyslog' 'haskell-http-conduit' 'haskell-http-types'
+         'haskell-network' 'haskell-network-uri' 'haskell-optparse-applicative'
+         'haskell-pretty-simple' 'haskell-streaming-commons' 'haskell-string-qq'
+         'haskell-strings' 'haskell-twain' 'haskell-utf8-string' 'haskell-warp' 'haskell-yaml'
+         'libsecret')
+makedepends=('ghc' 'git' 'uusi')
+optdepends=('gnupg: GPG-encrypted file storage')
+source=("git+https://github.com/pdobsan/oama.git#tag=$pkgver")
+sha512sums=('ab662b61ae9a5944b9dbf17360755175cb52bfcee0674553de01f0c1ce156abb8864cb7b597a7dd40ff5316a32a54b5b00f7ed33c23fb8d194bf0c60281d0c4f')
+
+prepare() {
+  cd oama
+  # Cabal 3.10 supports manifest versions up to 3.8.
+  sed -i '/^cabal-version:/s/3\.12/3.8/' oama.cabal
+  gen-setup
+}
+
+build() {
+  cd oama
+  runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
+    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
+    --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid \
+    --ghc-option=-optl-Wl\,-z\,relro\,-z\,now --ghc-option='-pie'
+  runhaskell Setup build $MAKEFLAGS
+  runhaskell Setup register --gen-script
+  runhaskell Setup unregister --gen-script
+  sed -i -r -e "s|ghc-pkg.*update[^ ]* |&'--force' |" register.sh
+  sed -i -r -e "s|ghc-pkg.*unregister[^ ]* |&'--force' |" unregister.sh
+}
+
+check() {
+  cd oama
+  runhaskell Setup test --show-details=direct
+}
+
+package() {
+  cd oama
+  install -Dm744 register.sh "$pkgdir/usr/share/haskell/register/$pkgname.sh"
+  install -Dm744 unregister.sh "$pkgdir/usr/share/haskell/unregister/$pkgname.sh"
+  runhaskell Setup copy --destdir="$pkgdir"
+  install -Dm644 License -t "$pkgdir/usr/share/licenses/$pkgname/"
+  rm -f "$pkgdir/usr/share/doc/$pkgname/License"
+  install -Dm644 completions/oama.bash "$pkgdir/usr/share/bash-completion/completions/oama"
+  install -Dm644 completions/oama.fish -t "$pkgdir/usr/share/fish/vendor_completions.d/"
+  install -Dm644 completions/oama.zsh "$pkgdir/usr/share/zsh/site-functions/_oama"
+}
