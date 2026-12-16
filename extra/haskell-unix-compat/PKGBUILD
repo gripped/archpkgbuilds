@@ -6,21 +6,28 @@
 pkgname=haskell-unix-compat
 _hkgname=unix-compat
 pkgver=0.7.4.1
-pkgrel=121
+pkgrel=124
 pkgdesc="Portable POSIX-compatibility layer."
 url="https://github.com/haskell-pkg-janitors/unix-compat"
 license=('BSD-3-Clause')
 arch=('x86_64')
 depends=('ghc-libs')
-makedepends=('ghc' 'haskell-hunit' 'haskell-hspec' 'haskell-monad-parallel' 'haskell-temporary')
+makedepends=('ghc')
+checkdepends=('haskell-hunit' 'haskell-hspec' 'haskell-monad-parallel' 'haskell-temporary')
 source=("https://hackage.haskell.org/packages/archive/${_hkgname}/${pkgver}/${_hkgname}-${pkgver}.tar.gz")
 sha512sums=('c964234cddf5c6893509b153db8783a423c91f9d02cba9c8e494b69fda875fc134e8e82d876083033412d2df98855a928365a4bb51a15c2a7be30b99d6ab400e')
 
 build() {
     cd $_hkgname-$pkgver
-    
+
+    if (( CHECKFUNC )); then
+        _opts=('--enable-tests')
+    else
+        _opts=('--disable-tests')
+    fi
+
     runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
-        --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
+        --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname "${_opts[@]}" \
         --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid
     runhaskell Setup build $MAKEFLAGS
     runhaskell Setup register --gen-script
