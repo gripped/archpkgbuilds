@@ -2,24 +2,31 @@
 
 _hkgname=doctest-parallel
 pkgname=haskell-doctest-parallel
-pkgver=0.3.1.1
-pkgrel=122
+pkgver=0.4
+pkgrel=5
 pkgdesc="Test interactive Haskell examples"
 url="https://github.com/martijnbastiaan/doctest-parallel#readme"
 license=("MIT")
 arch=('x86_64')
 depends=('ghc-libs' 'haskell-glob' 'haskell-base-compat' 'haskell-code-page'
-         'haskell-ghc' 'haskell-ghc-paths' 'haskell-random' 'haskell-syb'
-         'haskell-unordered-containers')
+         'haskell-ghc' 'haskell-ghc-exactprint' 'haskell-ghc-paths'
+         'haskell-random' 'haskell-syb' 'haskell-unordered-containers')
 makedepends=('ghc' 'uusi')
 checkdepends=('expac' 'haskell-hunit' 'haskell-quickcheck' 'haskell-hspec'
               'haskell-hspec-core' 'haskell-mockery' 'haskell-setenv' 'haskell-silently'
               'haskell-stringbuilder')
-source=("https://hackage.haskell.org/packages/archive/$_hkgname/$pkgver/$_hkgname-$pkgver.tar.gz")
-sha256sums=('8a4f797d9f195acc0de73e76385db13044503a2c425c7d04c47a13018000f3f6')
+source=("https://hackage.haskell.org/packages/archive/$_hkgname/$pkgver/$_hkgname-$pkgver.tar.gz"
+        "doctest-parallel-runhaskell.patch::https://github.com/martijnbastiaan/doctest-parallel/commit/e18811f1c43c2ad2f99e431e5f8b3ca639fa6f59.patch")
+sha256sums=('dd758ae96b6d528b751d78f2de04321c05e6add932a3b1796b5e1d2f9e3b20f9'
+            '34f5775e8f22e60b386d7039fd667c85b70275689aaca8f521dfc549a92f253a')
 
 prepare() {
   cd $_hkgname-$pkgver
+
+  # Use GHC's runhaskell instead of cabal for the project test.
+  # https://github.com/martijnbastiaan/doctest-parallel/pull/102
+  patch -Np1 -i "$srcdir/doctest-parallel-runhaskell.patch"
+
   gen-setup
 }
 
@@ -27,7 +34,7 @@ build() {
   cd $_hkgname-$pkgver
 
   if (( CHECKFUNC )); then
-    _opts=('--enable-tests')
+    _opts=('--enable-tests' '-frunhaskell')
   else
     _opts=('--disable-tests')
   fi
