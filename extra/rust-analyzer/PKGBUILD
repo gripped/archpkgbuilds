@@ -4,7 +4,7 @@
 # Contributor: Sergey A. <murlakatamenka@disroot.org>
 
 pkgname=rust-analyzer
-_pkgver=2026-12-07
+_pkgver=2026-12-14
 pkgver=${_pkgver//-/}
 pkgrel=1
 pkgdesc='Rust compiler front-end for IDEs'
@@ -12,13 +12,14 @@ arch=(x86_64)
 url=https://rust-analyzer.github.io/
 license=('MIT OR Apache-2.0')
 depends=(
+  glibc
   jemalloc
   libgcc
   rust-src
 )
 makedepends=(git)
 source=("git+https://github.com/rust-lang/$pkgname.git#tag=$_pkgver")
-b2sums=('2a9fec816ef551f8306846b4446cdf9d793736ec0d8407f5e9bafbdcbd8e143ff6d5870b5b135f355db6f6713c5ba92e87c3f51e39b4a3a9fa26faafa7f18d36')
+b2sums=('844b9d735917128f5b7aeee12d66265ef419c0b8b057132923d2a307e84a993af1e2f91a9144cb050a4ed7d954ea3df0b1b5756dd805a32a174093b0d8e5bb5a')
 
 prepare() {
   cd $pkgname
@@ -35,10 +36,20 @@ build() {
   export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
   export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
 
+  export CFG_RELEASE=$_pkgver
+
   cd $pkgname
   # Enable jemalloc to match upstream Linux glibc releases:
   # https://github.com/rust-lang/rust-analyzer/pull/21392
-  CFG_RELEASE=1 cargo build --frozen --release --features jemalloc
+  cargo build --frozen --release -p rust-analyzer --bin rust-analyzer --features jemalloc
+}
+
+check() {
+  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
+
+  cd $pkgname
+  cargo test --frozen -p rust-analyzer --lib --features jemalloc
 }
 
 package() {
