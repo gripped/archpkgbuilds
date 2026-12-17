@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-langsmith
-pkgver=0.16.3
+pkgver=0.16.4
 pkgrel=1
 pkgdesc="Client library to connect to the LangSmith Observability and Evaluation Platform"
 arch=('any')
@@ -74,7 +74,7 @@ optdepends=(
   'python-opentelemetry-exporter-otlp-proto-http: OpenTelemetry export support'
 )
 source=("git+https://github.com/langchain-ai/langsmith-python.git#tag=v$pkgver")
-sha512sums=('7f0745667d6b3821f5cb467a944879a4dc197deee896b60bd143f556930849b3aea904485c52b7961fb638c8a222ba4bfd7852cb88d65601d394c970560855b7')
+sha512sums=('bb10e5fa1a66f75e067c44b8353778706dad8cb812bf1a9e8acf445b99e606b909a53c7e2b4fb77c795e9f30069bc2d6317fe6aac596e71ab8f1bbdff554b406')
 
 prepare() {
   cd langsmith-python
@@ -102,8 +102,9 @@ prepare() {
   sed -i '/^        session_names = \[call.kwargs\["session_name"\]/i\        ls_utils.get_env_var.cache_clear()' \
     tests/unit_tests/test_replica_endpoints.py
 
-  # Background /info retries from these tests leak warnings into later tests.
+  # Background /info retries leak warnings and extra sleep calls into later tests.
   sed -i \
+    -e 's/Client(api_urls=data)/Client(api_urls=data, auto_batch_tracing=False)/' \
     -e 's|Client(api_url="http://localhost:1984", api_key="test")|Client(api_url="http://localhost:1984", api_key="test", auto_batch_tracing=False)|' \
     -e 's|Client(api_key="test", api_url="http://localhost")|Client(api_key="test", api_url="http://localhost", auto_batch_tracing=False)|' \
     -e '/^class TestAConfiguredProjectTravelsWithTheAgent/,$ s|Client(api_url="http://localhost:1984", api_key="123")|Client(api_url="http://localhost:1984", api_key="123", auto_batch_tracing=False)|' \
