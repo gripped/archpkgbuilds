@@ -2,8 +2,8 @@
 # Contributor: berberman <hatsue@typed.icu>
 
 pkgname=arch-hs
-pkgver=0.16.3
-pkgrel=7
+pkgver=0.16.4
+pkgrel=3
 pkgdesc="Distribute hackage packages to archlinux"
 arch=('x86_64')
 url="https://github.com/berberman/arch-hs"
@@ -14,9 +14,10 @@ depends=('ghc-libs' 'pacman' 'haskell-diff' 'haskell-aeson' 'haskell-algebraic-g
          'haskell-microlens-th' 'haskell-neat-interpolation' 'haskell-optparse-simple'
          'haskell-polysemy' 'haskell-prettyprinter' 'haskell-prettyprinter-ansi-terminal'
          'haskell-servant-client' 'haskell-split' 'haskell-tar-conduit' 'haskell-yaml')
-makedepends=('ghc')
+makedepends=('ghc' 'haskell-hspec')
+checkdepends=('git' 'mercurial')
 source=("https://hackage.haskell.org/packages/archive/$pkgname/$pkgver/$pkgname-$pkgver.tar.gz")
-sha512sums=('a232bf487c3bb21740b67dc075139ae3fbeeb5d733b415b28f4cc304faa6f6858e87632d27b5b4d083b06b717db4099704e1ddd5d16ca9ea4ff9349edd65eb78')
+sha512sums=('c2188ee80732efa5424f4aa5be221e76071ca7569626abe564671f749139fbc79737c85d4feda8d2556a21350f39d47bfee158fbef4db29b1d4e513ea104e7c4')
 
 _gen_comp(){
   LD_LIBRARY_PATH="$PWD/dist/build" dist/build/arch-hs${1}/arch-hs${1} --bash-completion-script "/usr/bin/arch-hs${1}" > bash${1}
@@ -33,7 +34,7 @@ _install_comp(){
 build() {
   cd $pkgname-$pkgver
   runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
-    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname \
+    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
     --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid \
     --ghc-option=-optl-Wl\,-z\,relro\,-z\,now \
     --ghc-option='-pie' -falpm
@@ -47,6 +48,11 @@ build() {
   _gen_comp
   _gen_comp "-diff"
   _gen_comp "-sync"
+}
+
+check() {
+  cd $pkgname-$pkgver
+  runhaskell Setup test --show-details=direct
 }
 
 package() {
