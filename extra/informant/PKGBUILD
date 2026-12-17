@@ -3,13 +3,22 @@
 
 pkgname=informant
 pkgver=0.6.0
-pkgrel=3
+pkgrel=4
 pkgdesc="An Arch Linux News reader and pacman hook"
 arch=('any')
 url="https://github.com/bradford-smith94/$pkgname"
 license=('MIT')
 makedepends=('python-build' 'python-installer' 'python-setuptools')
-depends=('python' 'python-docopt' 'python-dateutil' 'python-feedparser' 'python-html2text' 'python-cachecontrol' 'python-psutil')
+depends=(
+  'python'
+  'python-docopt'
+  'python-dateutil'
+  'python-feedparser'
+  'python-html2text'
+  'python-cachecontrol'
+  'python-psutil'
+  'python-filelock' # Not a direct dep, but needed through cachecontrol
+)
 source=("$pkgname-$pkgver.tar.gz::https://github.com/bradford-smith94/$pkgname/archive/v$pkgver.tar.gz"
         "sysusers.conf"
         "tmpfiles.conf")
@@ -31,6 +40,15 @@ prepare() {
 build() {
   cd "$srcdir/$pkgname-$pkgver"
   python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+  python -m venv --system-site-packages test-env
+  test-env/bin/python -m installer dist/*.whl
+
+  # No real tests, just run the simplest command
+  test-env/bin/informant list
 }
 
 package() {
