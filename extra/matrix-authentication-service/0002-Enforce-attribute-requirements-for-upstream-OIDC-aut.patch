@@ -1,0 +1,1666 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Frederik Schwan <frederik@tty42.de>
+Date: Wed, 16 Dec 2026 13:07:17 +0100
+Subject: [PATCH] Enforce attribute requirements for upstream OIDC
+ authentication
+
+Add per-provider requirements with exact value, one_of, and presence
+matching. Persist them through config sync and reject callbacks before
+completing authentication when trusted claims do not satisfy every
+requirement.
+
+Include the database migration, regenerated SQLx metadata, configuration
+documentation, and matching, persistence, and callback tests.
+
+Fixes #1444
+---
+ crates/cli/src/sync.rs                        |  11 +
+ crates/config/src/sections/mod.rs             |   1 +
+ crates/config/src/sections/upstream_oauth2.rs |  54 ++++
+ crates/data-model/src/lib.rs                  |  13 +-
+ crates/data-model/src/upstream_oauth2/mod.rs  |   1 +
+ .../src/upstream_oauth2/provider.rs           | 123 ++++++++
+ .../src/admin/v1/upstream_oauth_links/mod.rs  |   1 +
+ .../admin/v1/upstream_oauth_providers/get.rs  |   1 +
+ .../admin/v1/upstream_oauth_providers/list.rs |   3 +
+ crates/handlers/src/cleanup_tests.rs          |   1 +
+ crates/handlers/src/test_utils.rs             |   1 +
+ .../handlers/src/upstream_oauth2/authorize.rs |   1 +
+ crates/handlers/src/upstream_oauth2/cache.rs  |   1 +
+ .../handlers/src/upstream_oauth2/callback.rs  | 272 ++++++++++++++++--
+ crates/handlers/src/upstream_oauth2/link.rs   |   8 +
+ crates/handlers/src/views/login.rs            |   2 +
+ crates/handlers/src/views/register/mod.rs     |   1 +
+ ...ea6bbe1c139b00c143c0bf4c74484e82ef99.json} |  10 +-
+ ...1462c443e686349cca3e9788dd93e21aa025e.json |  47 ---
+ ...d96fc9830ff2a40825c12759d364ad3a65bf.json} |  10 +-
+ ...8b735e30cf89de89fc76e9c45f21eb01bbdde.json |  48 ++++
+ ...b71ea9d06adf584e97cbf883b47d95c6482c.json} |   7 +-
+ ...pstream_oauth2_attribute_requirements.sql} |   4 +-
+ crates/storage-pg/src/iden.rs                 |   1 +
+ crates/storage-pg/src/upstream_oauth2/mod.rs  |  80 ++++++
+ .../src/upstream_oauth2/provider.rs           |  36 ++-
+ crates/storage-pg/src/user/registration.rs    |   1 +
+ crates/storage-pg/src/user/tests.rs           |   1 +
+ .../storage/src/upstream_oauth2/provider.rs   |   3 +
+ ...rite_user_with_upstream_provider_link.snap |   1 +
+ .../syn2mas/src/synapse_reader/config/oidc.rs |   1 +
+ crates/templates/src/context.rs               |   1 +
+ docs/config.schema.json                       |  38 +++
+ docs/reference/configuration.md               |  16 ++
+ 34 files changed, 705 insertions(+), 95 deletions(-)
+ rename crates/storage-pg/.sqlx/{query-ec53297b6bdd23bc15bda823869fa1b3cc6e0991897274636afefcd1a62bdbff.json => query-47aa5db7221a39be44fbc85f5eeeea6bbe1c139b00c143c0bf4c74484e82ef99.json} (89%)
+ delete mode 100644 crates/storage-pg/.sqlx/query-82aaee10fac6db827cc60f8b2571462c443e686349cca3e9788dd93e21aa025e.json
+ rename crates/storage-pg/.sqlx/{query-c80f6e8169a4b0e76168d851bcb1b7b05caef229399ea0f61e0d7a5788034309.json => query-acf46d8425fe54ccbd0c7d94cbc9d96fc9830ff2a40825c12759d364ad3a65bf.json} (90%)
+ create mode 100644 crates/storage-pg/.sqlx/query-c43a4a444582ff12d99ff5e84d68b735e30cf89de89fc76e9c45f21eb01bbdde.json
+ rename crates/storage-pg/.sqlx/{query-212e0ce75c5e8b73e95b3a9505365192f1b5c133fcda65894add35dc5ae62295.json => query-ca51337ae8ab66cb3c19b408d202b71ea9d06adf584e97cbf883b47d95c6482c.json} (77%)
+ copy crates/storage-pg/migrations/{20260403144138_upstream_oauth2_providers_registration_token_required.sql => 20261215000001_upstream_oauth2_attribute_requirements.sql} (59%)
+
+diff --git a/crates/cli/src/sync.rs b/crates/cli/src/sync.rs
+index 93048638dbdd..2b3b9f0ba9ec 100644
+--- a/crates/cli/src/sync.rs
++++ b/crates/cli/src/sync.rs
+@@ -331,6 +331,17 @@ pub async fn config_sync(
+                         jwks_uri_override: provider.jwks_uri,
+                         discovery_mode,
+                         pkce_mode,
++                        attribute_requirements: provider
++                            .attribute_requirements
++                            .into_iter()
++                            .map(|requirement| {
++                                mas_data_model::UpstreamOAuthProviderAttributeRequirement {
++                                    attribute: requirement.attribute,
++                                    value: requirement.value,
++                                    one_of: requirement.one_of,
++                                }
++                            })
++                            .collect(),
+                         fetch_userinfo: provider.fetch_userinfo,
+                         userinfo_signed_response_alg: provider.userinfo_signed_response_alg,
+                         response_mode,
+diff --git a/crates/config/src/sections/mod.rs b/crates/config/src/sections/mod.rs
+index 2f233108e9ef..e22b84849ac9 100644
+--- a/crates/config/src/sections/mod.rs
++++ b/crates/config/src/sections/mod.rs
+@@ -55,6 +55,7 @@ pub use self::{
+     },
+     templates::TemplatesConfig,
+     upstream_oauth2::{
++        AttributeRequirement as UpstreamOAuth2AttributeRequirement,
+         ClaimsImports as UpstreamOAuth2ClaimsImports, DiscoveryMode as UpstreamOAuth2DiscoveryMode,
+         EmailImportPreference as UpstreamOAuth2EmailImportPreference,
+         ImportAction as UpstreamOAuth2ImportAction,
+diff --git a/crates/config/src/sections/upstream_oauth2.rs b/crates/config/src/sections/upstream_oauth2.rs
+index 0c81b919660f..794230976fe7 100644
+--- a/crates/config/src/sections/upstream_oauth2.rs
++++ b/crates/config/src/sections/upstream_oauth2.rs
+@@ -508,6 +508,26 @@ impl OnBackchannelLogout {
+     }
+ }
+ 
++/// A requirement on a top-level claim returned by the upstream provider.
++///
++/// String values are matched exactly and case-sensitively. For array claims,
++/// any element may match. If both `value` and `one_of` are supplied, either
++/// may match. If neither is supplied, the claim only needs to exist.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
++#[serde(deny_unknown_fields)]
++pub struct AttributeRequirement {
++    /// The name of the claim. Dots are literal, not a path into nested claims.
++    pub attribute: String,
++
++    /// An accepted string value.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub value: Option<String>,
++
++    /// Alternative accepted string values. An empty list matches no values.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub one_of: Option<Vec<String>>,
++}
++
+ /// Configuration for one upstream OAuth 2 provider.
+ #[serde_as]
+ #[skip_serializing_none]
+@@ -675,6 +695,12 @@ pub struct Provider {
+     #[serde(default, skip_serializing_if = "ClaimsImports::is_default")]
+     pub claims_imports: ClaimsImports,
+ 
++    /// Requirements that must all pass before login, registration or account
++    /// linking. Checked against UserInfo when `fetch_userinfo` is enabled,
++    /// otherwise against verified ID-token claims. Defaults to no requirements.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub attribute_requirements: Vec<AttributeRequirement>,
++
+     /// Additional parameters to include in the authorization request.
+     ///
+     /// Each value is a [`MiniJinja`] template. The template context
+@@ -779,20 +805,42 @@ mod tests {
+ 
+     use super::*;
+ 
++    #[test]
++    fn invalid_attribute_requirements() {
++        for invalid in [
++            serde_json::json!({"value": "admin"}),
++            serde_json::json!({"attribute": "groups", "value": true}),
++            serde_json::json!({"attribute": "groups", "one_of": "admin"}),
++            serde_json::json!({"attribute": "groups", "one_of": [1]}),
++            serde_json::json!({"attribute": "groups", "values": ["admin"]}),
++        ] {
++            assert!(
++                serde_json::from_value::<AttributeRequirement>(invalid.clone()).is_err(),
++                "{invalid}"
++            );
++        }
++    }
++
+     #[tokio::test]
+     async fn load_config() {
+         task::spawn_blocking(|| {
+             Jail::expect_with(|jail| {
+                 jail.create_file(
+                     "config.yaml",
+                     r#"
+                       upstream_oauth2:
+                         providers:
+                           - id: 01GFWR28C4KNE04WG3HKXB7C9R
+                             client_id: upstream-oauth2
+                             token_endpoint_auth_method: none
+ 
+                           - id: 01GFWR32NCQ12B8Z0J8CPXRRB6
++                            attribute_requirements:
++                              - attribute: groups
++                                value: matrix-users
++                              - attribute: department
++                                one_of: [engineering, support]
++                              - attribute: picture
+                             client_id: upstream-oauth2
+                             client_secret_file: secret
+                             token_endpoint_auth_method: client_secret_basic
+@@ -834,6 +882,12 @@ mod tests {
+                     .extract_inner::<UpstreamOAuth2Config>("upstream_oauth2")?;
+ 
+                 assert_eq!(config.providers.len(), 5);
++                assert_eq!(config.providers[0].attribute_requirements, []);
++                assert_eq!(config.providers[1].attribute_requirements, vec![
++                    AttributeRequirement { attribute: "groups".to_owned(), value: Some("matrix-users".to_owned()), one_of: None },
++                    AttributeRequirement { attribute: "department".to_owned(), value: None, one_of: Some(vec!["engineering".to_owned(), "support".to_owned()]) },
++                    AttributeRequirement { attribute: "picture".to_owned(), value: None, one_of: None },
++                ]);
+ 
+                 assert_eq!(
+                     config.providers[1].id,
+diff --git a/crates/data-model/src/lib.rs b/crates/data-model/src/lib.rs
+index 9e713cb58600..b380c9487c96 100644
+--- a/crates/data-model/src/lib.rs
++++ b/crates/data-model/src/lib.rs
+@@ -48,12 +48,13 @@ pub use self::{
+     },
+     upstream_oauth2::{
+         UpstreamOAuthAuthorizationSession, UpstreamOAuthAuthorizationSessionState,
+-        UpstreamOAuthLink, UpstreamOAuthProvider, UpstreamOAuthProviderClaimsImports,
+-        UpstreamOAuthProviderDiscoveryMode, UpstreamOAuthProviderImportAction,
+-        UpstreamOAuthProviderImportPreference, UpstreamOAuthProviderLocalpartPreference,
+-        UpstreamOAuthProviderOnBackchannelLogout, UpstreamOAuthProviderOnConflict,
+-        UpstreamOAuthProviderPkceMode, UpstreamOAuthProviderResponseMode,
+-        UpstreamOAuthProviderSubjectPreference, UpstreamOAuthProviderTokenAuthMethod,
++        UpstreamOAuthLink, UpstreamOAuthProvider, UpstreamOAuthProviderAttributeRequirement,
++        UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
++        UpstreamOAuthProviderImportAction, UpstreamOAuthProviderImportPreference,
++        UpstreamOAuthProviderLocalpartPreference, UpstreamOAuthProviderOnBackchannelLogout,
++        UpstreamOAuthProviderOnConflict, UpstreamOAuthProviderPkceMode,
++        UpstreamOAuthProviderResponseMode, UpstreamOAuthProviderSubjectPreference,
++        UpstreamOAuthProviderTokenAuthMethod,
+     },
+     user_agent::{DeviceType, UserAgent},
+     users::{
+diff --git a/crates/data-model/src/upstream_oauth2/mod.rs b/crates/data-model/src/upstream_oauth2/mod.rs
+index 563716568d39..ab388bf9b82b 100644
+--- a/crates/data-model/src/upstream_oauth2/mod.rs
++++ b/crates/data-model/src/upstream_oauth2/mod.rs
+@@ -11,6 +11,7 @@ mod session;
+ pub use self::{
+     link::UpstreamOAuthLink,
+     provider::{
++        AttributeRequirement as UpstreamOAuthProviderAttributeRequirement,
+         ClaimsImports as UpstreamOAuthProviderClaimsImports,
+         DiscoveryMode as UpstreamOAuthProviderDiscoveryMode,
+         ImportAction as UpstreamOAuthProviderImportAction,
+diff --git a/crates/data-model/src/upstream_oauth2/provider.rs b/crates/data-model/src/upstream_oauth2/provider.rs
+index 7a7bb91659c0..b4809d35514e 100644
+--- a/crates/data-model/src/upstream_oauth2/provider.rs
++++ b/crates/data-model/src/upstream_oauth2/provider.rs
+@@ -258,30 +258,67 @@ impl std::str::FromStr for OnBackchannelLogout {
+ #[error("Invalid upstream OAuth 2.0 'on backchannel logout': {0}")]
+ pub struct InvalidUpstreamOAuth2OnBackchannelLogout(String);
+ 
++/// A requirement on a top-level upstream claim.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct AttributeRequirement {
++    pub attribute: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub value: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub one_of: Option<Vec<String>>,
++}
++
++impl AttributeRequirement {
++    /// Check a claim's presence or exact string value, including array members.
++    #[must_use]
++    pub fn matches(&self, claims: &serde_json::Value) -> bool {
++        let Some(claim) = claims.get(&self.attribute) else {
++            return false;
++        };
++        if self.value.is_none() && self.one_of.is_none() {
++            return true;
++        }
++        let matches_value = |value: &serde_json::Value| {
++            value.as_str().is_some_and(|value| {
++                self.value.as_deref() == Some(value)
++                    || self
++                        .one_of
++                        .as_ref()
++                        .is_some_and(|values| values.iter().any(|v| v == value))
++            })
++        };
++        match claim {
++            serde_json::Value::Array(values) => values.iter().any(matches_value),
++            value => matches_value(value),
++        }
++    }
++}
++
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct UpstreamOAuthProvider {
+     pub id: Ulid,
+     pub issuer: Option<String>,
+     pub human_name: Option<String>,
+     pub brand_name: Option<String>,
+     pub discovery_mode: DiscoveryMode,
+     pub pkce_mode: PkceMode,
+     pub jwks_uri_override: Option<Url>,
+     pub authorization_endpoint_override: Option<Url>,
+     pub scope: Scope,
+     pub token_endpoint_override: Option<Url>,
+     pub userinfo_endpoint_override: Option<Url>,
+     pub fetch_userinfo: bool,
+     pub userinfo_signed_response_alg: Option<JsonWebSignatureAlg>,
+     pub client_id: String,
+     pub encrypted_client_secret: Option<String>,
+     pub token_endpoint_signing_alg: Option<JsonWebSignatureAlg>,
+     pub token_endpoint_auth_method: TokenAuthMethod,
+     pub id_token_signed_response_alg: JsonWebSignatureAlg,
+     pub response_mode: Option<ResponseMode>,
+     pub created_at: DateTime<Utc>,
+     pub disabled_at: Option<DateTime<Utc>>,
+     pub claims_imports: ClaimsImports,
++    pub attribute_requirements: Vec<AttributeRequirement>,
+     pub additional_authorization_parameters: Vec<(String, String)>,
+     pub forward_login_hint: bool,
+     pub on_backchannel_logout: OnBackchannelLogout,
+@@ -434,3 +471,89 @@ pub enum OnConflict {
+     /// link for this provider on the matching user
+     Set,
+ }
++
++#[cfg(test)]
++mod attribute_requirement_tests {
++    use serde_json::json;
++
++    use super::AttributeRequirement;
++
++    #[test]
++    fn exact_string_and_array_matches() {
++        let requirement = AttributeRequirement {
++            attribute: "groups".to_owned(),
++            value: Some("admin".to_owned()),
++            one_of: None,
++        };
++        for claim in [json!("admin"), json!(["user", "admin"])] {
++            assert!(requirement.matches(&json!({"groups": claim})));
++        }
++        for claim in [
++            json!("Admin"),
++            json!("superadmin"),
++            json!([]),
++            json!(null),
++            json!(true),
++            json!(123),
++            json!({"admin": true}),
++            json!([["admin"]]),
++        ] {
++            assert!(!requirement.matches(&json!({"groups": claim})), "{claim}");
++        }
++        assert!(!requirement.matches(&json!({})));
++    }
++
++    #[test]
++    fn alternatives_and_empty_list() {
++        let mut requirement = AttributeRequirement {
++            attribute: "groups".to_owned(),
++            value: None,
++            one_of: Some(vec!["admin".to_owned(), "staff".to_owned()]),
++        };
++        assert!(requirement.matches(&json!({"groups": "staff"})));
++        assert!(requirement.matches(&json!({"groups": [false, "user", "admin"]})));
++        assert!(!requirement.matches(&json!({"groups": "user"})));
++        assert!(!requirement.matches(&json!({"groups": null})));
++        requirement.one_of = Some(Vec::new());
++        assert!(!requirement.matches(&json!({"groups": "admin"})));
++        assert!(!requirement.matches(&json!({"groups": null})));
++        requirement.value = Some("user".to_owned());
++        assert!(requirement.matches(&json!({"groups": "user"})));
++        requirement.one_of = Some(vec!["admin".to_owned()]);
++        assert!(requirement.matches(&json!({"groups": "user"})));
++        assert!(requirement.matches(&json!({"groups": "admin"})));
++    }
++
++    #[test]
++    fn presence_includes_null_and_empty_values() {
++        let requirement = AttributeRequirement {
++            attribute: "picture".to_owned(),
++            value: None,
++            one_of: None,
++        };
++        for claim in [
++            json!(null),
++            json!(""),
++            json!([]),
++            json!({}),
++            json!(false),
++            json!(0),
++        ] {
++            assert!(requirement.matches(&json!({"picture": claim})));
++        }
++        assert!(!requirement.matches(&json!({})));
++        assert!(!requirement.matches(&json!(null)));
++    }
++
++    #[test]
++    fn no_type_coercion_or_nested_paths() {
++        let requirement = AttributeRequirement {
++            attribute: "org.role".to_owned(),
++            value: Some("1".to_owned()),
++            one_of: None,
++        };
++        assert!(requirement.matches(&json!({"org.role": "1"})));
++        assert!(!requirement.matches(&json!({"org.role": 1})));
++        assert!(!requirement.matches(&json!({"org": {"role": "1"}})));
++    }
++}
+diff --git a/crates/handlers/src/admin/v1/upstream_oauth_links/mod.rs b/crates/handlers/src/admin/v1/upstream_oauth_links/mod.rs
+index 33a16f1daf36..ccb2a4084511 100644
+--- a/crates/handlers/src/admin/v1/upstream_oauth_links/mod.rs
++++ b/crates/handlers/src/admin/v1/upstream_oauth_links/mod.rs
+@@ -35,6 +35,7 @@ mod test_utils {
+             token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::ClientSecretBasic,
+             token_endpoint_signing_alg: None,
+             id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: false,
+             userinfo_signed_response_alg: None,
+             client_id: format!("client_{name}"),
+diff --git a/crates/handlers/src/admin/v1/upstream_oauth_providers/get.rs b/crates/handlers/src/admin/v1/upstream_oauth_providers/get.rs
+index caac6aa3a1d8..b9d9ba42289a 100644
+--- a/crates/handlers/src/admin/v1/upstream_oauth_providers/get.rs
++++ b/crates/handlers/src/admin/v1/upstream_oauth_providers/get.rs
+@@ -105,6 +105,7 @@ mod tests {
+             authorization_endpoint_override: None,
+             token_endpoint_override: None,
+             userinfo_endpoint_override: None,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: true,
+             userinfo_signed_response_alg: None,
+             client_id: "google-client-id".to_owned(),
+diff --git a/crates/handlers/src/admin/v1/upstream_oauth_providers/list.rs b/crates/handlers/src/admin/v1/upstream_oauth_providers/list.rs
+index 01f0a60f3aa5..658c3f73dcae 100644
+--- a/crates/handlers/src/admin/v1/upstream_oauth_providers/list.rs
++++ b/crates/handlers/src/admin/v1/upstream_oauth_providers/list.rs
+@@ -177,6 +177,7 @@ mod tests {
+             authorization_endpoint_override: None,
+             token_endpoint_override: None,
+             userinfo_endpoint_override: None,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: true,
+             userinfo_signed_response_alg: None,
+             client_id: "google-client-id".to_owned(),
+@@ -210,6 +211,7 @@ mod tests {
+             authorization_endpoint_override: None,
+             token_endpoint_override: None,
+             userinfo_endpoint_override: None,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: true,
+             userinfo_signed_response_alg: None,
+             client_id: "apple-client-id".to_owned(),
+@@ -250,6 +252,7 @@ mod tests {
+             authorization_endpoint_override: None,
+             token_endpoint_override: None,
+             userinfo_endpoint_override: None,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: true,
+             userinfo_signed_response_alg: None,
+             client_id: "microsoft-client-id".to_owned(),
+diff --git a/crates/handlers/src/cleanup_tests.rs b/crates/handlers/src/cleanup_tests.rs
+index 0355883185fd..2081ebe1e8cd 100644
+--- a/crates/handlers/src/cleanup_tests.rs
++++ b/crates/handlers/src/cleanup_tests.rs
+@@ -183,6 +183,7 @@ async fn create_session_hierarchy(
+             token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::ClientSecretBasic,
+             token_endpoint_signing_alg: None,
+             id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: false,
+             userinfo_signed_response_alg: None,
+             client_id: UPSTREAM_OAUTH_CLIENT_ID.to_owned(),
+diff --git a/crates/handlers/src/test_utils.rs b/crates/handlers/src/test_utils.rs
+index d10af1bbc3d5..edeaee2ee1bc 100644
+--- a/crates/handlers/src/test_utils.rs
++++ b/crates/handlers/src/test_utils.rs
+@@ -196,6 +196,7 @@ pub(crate) async fn add_upstream_oauth_provider(
+                 token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                 token_endpoint_signing_alg: None,
+                 id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                attribute_requirements: Vec::new(),
+                 fetch_userinfo: false,
+                 userinfo_signed_response_alg: None,
+                 client_id: "client".to_owned(),
+diff --git a/crates/handlers/src/upstream_oauth2/authorize.rs b/crates/handlers/src/upstream_oauth2/authorize.rs
+index bb31ed64f077..25489c9d0713 100644
+--- a/crates/handlers/src/upstream_oauth2/authorize.rs
++++ b/crates/handlers/src/upstream_oauth2/authorize.rs
+@@ -449,6 +449,7 @@ mod tests {
+                     ),
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+diff --git a/crates/handlers/src/upstream_oauth2/cache.rs b/crates/handlers/src/upstream_oauth2/cache.rs
+index 7ba13d22e06b..e9fb5d9dbe96 100644
+--- a/crates/handlers/src/upstream_oauth2/cache.rs
++++ b/crates/handlers/src/upstream_oauth2/cache.rs
+@@ -414,6 +414,7 @@ mod tests {
+             brand_name: None,
+             discovery_mode: UpstreamOAuthProviderDiscoveryMode::Insecure,
+             pkce_mode: UpstreamOAuthProviderPkceMode::Auto,
++            attribute_requirements: Vec::new(),
+             fetch_userinfo: false,
+             userinfo_signed_response_alg: None,
+             jwks_uri_override: None,
+diff --git a/crates/handlers/src/upstream_oauth2/callback.rs b/crates/handlers/src/upstream_oauth2/callback.rs
+index dc6d040852cd..c118cc4ed67a 100644
+--- a/crates/handlers/src/upstream_oauth2/callback.rs
++++ b/crates/handlers/src/upstream_oauth2/callback.rs
+@@ -148,6 +148,9 @@ pub(crate) enum RouteError {
+     #[error("Subject is empty")]
+     EmptySubject,
+ 
++    #[error("You are not authorised to log in with this provider")]
++    AttributeRequirementsNotMet,
++
+     #[error("Error from the provider: {error}")]
+     ClientError {
+         error: ClientErrorCode,
+@@ -186,6 +189,9 @@ impl IntoResponse for RouteError {
+     fn into_response(self) -> axum::response::Response {
+         match self {
+             Self::Internal(e) => InternalError::new(e).into_response(),
++            Self::AttributeRequirementsNotMet => {
++                GenericError::new(StatusCode::FORBIDDEN, self).into_response()
++            }
+             e @ (Self::ProviderNotFound | Self::SessionNotFound) => {
+                 GenericError::new(StatusCode::NOT_FOUND, e).into_response()
+             }
+@@ -449,6 +455,22 @@ pub(crate) async fn handler(
+         None
+     };
+ 
++    // Match Synapse's claim source selection: UserInfo when enabled, otherwise
++    // verified ID-token claims. Do not use the merged template context or
++    // untrusted callback parameters for access control.
++    let requirement_claims = if provider.fetch_userinfo {
++        userinfo.as_ref()
++    } else {
++        id_token_claims.as_ref()
++    };
++    if !provider
++        .attribute_requirements
++        .iter()
++        .all(|requirement| requirement_claims.is_some_and(|claims| requirement.matches(claims)))
++    {
++        return Err(RouteError::AttributeRequirementsNotMet);
++    }
++
+     if let Some(userinfo) = userinfo.clone() {
+         context = context.with_userinfo_claims(userinfo);
+     }
+@@ -536,19 +558,25 @@ mod tests {
+     use chrono::Duration;
+     use hyper::{Request, StatusCode, header::LOCATION};
+     use mas_data_model::{
+-        Clock, UlidExt, UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
++        Clock, UlidExt, UpstreamOAuthProviderAttributeRequirement,
++        UpstreamOAuthProviderClaimsImports, UpstreamOAuthProviderDiscoveryMode,
+         UpstreamOAuthProviderOnBackchannelLogout, UpstreamOAuthProviderPkceMode,
+         UpstreamOAuthProviderResponseMode, UpstreamOAuthProviderTokenAuthMethod,
+     };
+     use mas_iana::jose::JsonWebSignatureAlg;
+     use mas_jose::{
+         claims,
+         constraints::Constrainable,
+         jwt::{JsonWebSignatureHeader, Jwt},
+     };
+     use mas_router::Route;
+-    use mas_storage::{RepositoryAccess, upstream_oauth2::UpstreamOAuthProviderParams};
++    use mas_storage::{
++        RepositoryAccess,
++        upstream_oauth2::{UpstreamOAuthLinkRepository, UpstreamOAuthProviderParams},
++        user::UserRepository,
++    };
+     use oauth2_types::scope::{OPENID, Scope};
++    use serde_json::{Value, json};
+     use sqlx::PgPool;
+     use ulid::Ulid;
+     use url::Url;
+@@ -596,73 +624,242 @@ mod tests {
+     /// doesn't send the session cookie with it.
+     #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
+     async fn test_form_post_sign_in(pool: PgPool) {
++        check_attributes(
++            pool,
++            vec![],
++            json!({}),
++            None,
++            false,
++            UpstreamOAuthProviderResponseMode::FormPost,
++            StatusCode::SEE_OTHER,
++        )
++        .await;
++    }
++
++    fn group_requirement() -> Vec<UpstreamOAuthProviderAttributeRequirement> {
++        vec![UpstreamOAuthProviderAttributeRequirement {
++            attribute: "groups".to_owned(),
++            value: Some("admin".to_owned()),
++            one_of: None,
++        }]
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_reject_registration(pool: PgPool) {
++        check_attributes(
++            pool,
++            group_requirement(),
++            json!({"groups": "user"}),
++            None,
++            false,
++            UpstreamOAuthProviderResponseMode::Query,
++            StatusCode::FORBIDDEN,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_reject_existing_user(pool: PgPool) {
++        check_attributes(
++            pool,
++            group_requirement(),
++            json!({"groups": "user"}),
++            None,
++            true,
++            UpstreamOAuthProviderResponseMode::FormPost,
++            StatusCode::FORBIDDEN,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_accept_id_token(pool: PgPool) {
++        check_attributes(
++            pool,
++            group_requirement(),
++            json!({"groups": "admin"}),
++            None,
++            true,
++            UpstreamOAuthProviderResponseMode::Query,
++            StatusCode::SEE_OTHER,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_accept_userinfo(pool: PgPool) {
++        let requirements = vec![
++            UpstreamOAuthProviderAttributeRequirement {
++                attribute: "groups".to_owned(),
++                value: None,
++                one_of: Some(vec!["admin".to_owned(), "staff".to_owned()]),
++            },
++            UpstreamOAuthProviderAttributeRequirement {
++                attribute: "picture".to_owned(),
++                value: None,
++                one_of: None,
++            },
++        ];
++        check_attributes(
++            pool,
++            requirements,
++            json!({"groups": "user"}),
++            Some(json!({"sub": "upstream-subject", "groups": ["user", "staff"], "picture": null})),
++            false,
++            UpstreamOAuthProviderResponseMode::FormPost,
++            StatusCode::SEE_OTHER,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_do_not_fall_back_to_id_token(pool: PgPool) {
++        check_attributes(
++            pool,
++            group_requirement(),
++            json!({"groups": "admin"}),
++            Some(json!({"sub": "upstream-subject"})),
++            false,
++            UpstreamOAuthProviderResponseMode::Query,
++            StatusCode::FORBIDDEN,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_ignore_callback_parameters(pool: PgPool) {
++        check_attributes(
++            pool,
++            group_requirement(),
++            json!({}),
++            None,
++            false,
++            UpstreamOAuthProviderResponseMode::Query,
++            StatusCode::FORBIDDEN,
++        )
++        .await;
++    }
++
++    #[sqlx::test(migrator = "mas_storage_pg::MIGRATOR")]
++    async fn test_attribute_requirements_must_all_match(pool: PgPool) {
++        let mut requirements = group_requirement();
++        requirements.push(UpstreamOAuthProviderAttributeRequirement {
++            attribute: "department".to_owned(),
++            value: Some("engineering".to_owned()),
++            one_of: None,
++        });
++        check_attributes(
++            pool,
++            requirements,
++            json!({"groups": "admin", "department": "sales"}),
++            None,
++            false,
++            UpstreamOAuthProviderResponseMode::Query,
++            StatusCode::FORBIDDEN,
++        )
++        .await;
++    }
++
++    async fn check_attributes(
++        pool: PgPool,
++        requirements: Vec<UpstreamOAuthProviderAttributeRequirement>,
++        extra_claims: Value,
++        userinfo: Option<Value>,
++        existing_user: bool,
++        response_mode: UpstreamOAuthProviderResponseMode,
++        expected_status: StatusCode,
++    ) {
+         setup();
+-        let state = TestState::from_pool(pool).await.unwrap();
++        let state = TestState::from_pool(pool.clone()).await.unwrap();
+         let upstream = MockServer::start().await;
+         let issuer = format!("{}/", upstream.uri());
+ 
+         let mut rng = state.rng();
+         let mut repo = state.repository().await.unwrap();
+         let provider = repo
+             .upstream_oauth_provider()
+             .upsert(
+                 &state.clock,
+                 Ulid::from_datetime_with_rng(state.clock.now(), &mut rng),
+                 UpstreamOAuthProviderParams {
+                     issuer: Some(issuer.clone()),
+                     human_name: Some("Upstream Ltd.".to_owned()),
+                     brand_name: None,
+                     scope: Scope::from_iter([OPENID]),
+                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                     token_endpoint_signing_alg: None,
+                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
+                     client_id: "client".to_owned(),
+                     encrypted_client_secret: None,
+                     claims_imports: UpstreamOAuthProviderClaimsImports::default(),
+                     authorization_endpoint_override: Some(
+                         format!("{issuer}authorize").parse().unwrap(),
+                     ),
+                     token_endpoint_override: Some(format!("{issuer}token").parse().unwrap()),
+-                    userinfo_endpoint_override: None,
+-                    fetch_userinfo: false,
++                    userinfo_endpoint_override: Some(format!("{issuer}userinfo").parse().unwrap()),
++                    attribute_requirements: requirements,
++                    fetch_userinfo: userinfo.is_some(),
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: Some(format!("{issuer}jwks").parse().unwrap()),
+                     discovery_mode: UpstreamOAuthProviderDiscoveryMode::Disabled,
+                     pkce_mode: UpstreamOAuthProviderPkceMode::Disabled,
+-                    response_mode: Some(UpstreamOAuthProviderResponseMode::FormPost),
++                    response_mode: Some(response_mode),
+                     additional_authorization_parameters: Vec::new(),
+                     forward_login_hint: false,
+                     ui_order: 0,
+                     on_backchannel_logout: UpstreamOAuthProviderOnBackchannelLogout::DoNothing,
+                     registration_token_required: false,
+                 },
+             )
+             .await
+             .unwrap();
++        if existing_user {
++            let user = repo
++                .user()
++                .add(&mut rng, &state.clock, "alice".to_owned())
++                .await
++                .unwrap();
++            let link = repo
++                .upstream_oauth_link()
++                .add(
++                    &mut rng,
++                    &state.clock,
++                    &provider,
++                    "upstream-subject".to_owned(),
++                    None,
++                )
++                .await
++                .unwrap();
++            repo.upstream_oauth_link()
++                .associate_to_user(&link, &user)
++                .await
++                .unwrap();
++        }
+         repo.save().await.unwrap();
+ 
+         let cookies = CookieHelper::new();
+ 
+         // Start the authorization flow, which redirects to the provider
+         let authorize = mas_router::UpstreamOAuth2Authorize::new(provider.id)
+             .path_and_query()
+             .into_owned();
+         let request = cookies.with_cookies(Request::get(authorize.as_str()).empty());
+         let response = state.request(request).await;
+         cookies.save_cookies(&response);
+         response.assert_status(StatusCode::TEMPORARY_REDIRECT);
+         let query: HashMap<String, String> =
+             location(&response).query_pairs().into_owned().collect();
+         let upstream_state = query["state"].clone();
+         let nonce = query["nonce"].clone();
+ 
+         // The provider issues an ID token for that flow
+         let alg = JsonWebSignatureAlg::Rs256;
+         let key = state.key_store.signing_key_for_algorithm(&alg).unwrap();
+         let signer = key.params().signing_key_for_alg(&alg).unwrap();
+         let header = JsonWebSignatureHeader::new(alg).with_kid(key.kid().unwrap());
+         let now = state.clock.now();
+-        let mut id_token_claims = HashMap::new();
++        let mut id_token_claims: HashMap<String, Value> =
++            serde_json::from_value(extra_claims).unwrap();
+         claims::ISS
+             .insert(&mut id_token_claims, issuer.clone())
+             .unwrap();
+@@ -696,29 +893,56 @@ mod tests {
+             .mount(&upstream)
+             .await;
+ 
+-        // The provider makes the browser POST to the callback. This is a
+-        // cross-site request, so it comes without cookies
++        if let Some(userinfo) = userinfo {
++            Mock::given(method("GET"))
++                .and(path("/userinfo"))
++                .respond_with(ResponseTemplate::new(200).set_body_json(userinfo))
++                .expect(1)
++                .mount(&upstream)
++                .await;
++        }
+         let callback = mas_router::UpstreamOAuth2Callback::new(provider.id)
+             .path_and_query()
+             .into_owned();
+-        let request = Request::post(callback.as_str()).form(serde_json::json!({
++        let params = json!({
+             "state": upstream_state,
+             "code": "upstream-code",
+-        }));
+-        let response = state.request(request).await;
+-        response.assert_status(StatusCode::OK);
+-
+-        // MAS answers with a form which the browser submits back to the
+-        // callback, this time same-site and with cookies
+-        let request = cookies
+-            .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())));
++            // Untrusted callback parameters must never satisfy requirements.
++            "groups": "admin",
++        });
++        let request = if response_mode == UpstreamOAuthProviderResponseMode::FormPost {
++            let response = state
++                .request(Request::post(callback.as_str()).form(&params))
++                .await;
++            response.assert_status(StatusCode::OK);
++            cookies
++                .with_cookies(Request::post(callback.as_str()).form(hidden_inputs(response.body())))
++        } else {
++            let query = serde_urlencoded::to_string(&params).unwrap();
++            cookies.with_cookies(Request::get(format!("{callback}?{query}")).empty())
++        };
+         let response = state.request(request).await;
+         cookies.save_cookies(&response);
+-        response.assert_status(StatusCode::SEE_OTHER);
+-        assert!(
+-            location(&response).path().starts_with("/upstream/link/"),
+-            "{}",
+-            location(&response)
+-        );
++        response.assert_status(expected_status);
++        if expected_status == StatusCode::SEE_OTHER {
++            assert!(location(&response).path().starts_with("/upstream/link/"));
++        } else {
++            assert!(
++                response
++                    .body()
++                    .contains("You are not authorised to log in with this provider")
++            );
++            let mut repo = state.repository().await.unwrap();
++            let link = repo
++                .upstream_oauth_link()
++                .find_by_subject(&provider, "upstream-subject")
++                .await
++                .unwrap();
++            assert_eq!(link.is_some(), existing_user);
++            let completed: bool = sqlx::query_scalar(
++                "SELECT completed_at IS NOT NULL FROM upstream_oauth_authorization_sessions WHERE state = $1",
++            ).bind(&upstream_state).fetch_one(&pool).await.unwrap();
++            assert!(!completed);
++        }
+     }
+ }
+diff --git a/crates/handlers/src/upstream_oauth2/link.rs b/crates/handlers/src/upstream_oauth2/link.rs
+index f5128f37c56e..030881a96796 100644
+--- a/crates/handlers/src/upstream_oauth2/link.rs
++++ b/crates/handlers/src/upstream_oauth2/link.rs
+@@ -1356,6 +1356,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -1554,6 +1555,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -1716,6 +1718,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -1833,6 +1836,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -2003,6 +2007,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -2152,6 +2157,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -2272,6 +2278,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+@@ -2423,6 +2430,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+diff --git a/crates/handlers/src/views/login.rs b/crates/handlers/src/views/login.rs
+index bca0e95f23e6..b6da5dd95484 100644
+--- a/crates/handlers/src/views/login.rs
++++ b/crates/handlers/src/views/login.rs
+@@ -688,6 +688,7 @@ mod test {
+                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                     token_endpoint_signing_alg: None,
+                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     client_id: "client".to_owned(),
+@@ -732,6 +733,7 @@ mod test {
+                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                     token_endpoint_signing_alg: None,
+                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     client_id: "client".to_owned(),
+diff --git a/crates/handlers/src/views/register/mod.rs b/crates/handlers/src/views/register/mod.rs
+index 88ca4772928d..479cae065a50 100644
+--- a/crates/handlers/src/views/register/mod.rs
++++ b/crates/handlers/src/views/register/mod.rs
+@@ -302,6 +302,7 @@ mod tests {
+                     ),
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+diff --git a/crates/storage-pg/.sqlx/query-ec53297b6bdd23bc15bda823869fa1b3cc6e0991897274636afefcd1a62bdbff.json b/crates/storage-pg/.sqlx/query-47aa5db7221a39be44fbc85f5eeeea6bbe1c139b00c143c0bf4c74484e82ef99.json
+similarity index 89%
+rename from crates/storage-pg/.sqlx/query-ec53297b6bdd23bc15bda823869fa1b3cc6e0991897274636afefcd1a62bdbff.json
+rename to crates/storage-pg/.sqlx/query-47aa5db7221a39be44fbc85f5eeeea6bbe1c139b00c143c0bf4c74484e82ef99.json
+index dd993904f7a7..4569e7e1f2cc 100644
+--- a/crates/storage-pg/.sqlx/query-ec53297b6bdd23bc15bda823869fa1b3cc6e0991897274636afefcd1a62bdbff.json
++++ b/crates/storage-pg/.sqlx/query-47aa5db7221a39be44fbc85f5eeeea6bbe1c139b00c143c0bf4c74484e82ef99.json
+@@ -1,6 +1,6 @@
+ {
+   "db_name": "PostgreSQL",
+-  "query": "\n                SELECT\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    client_id,\n                    encrypted_client_secret,\n                    token_endpoint_signing_alg,\n                    token_endpoint_auth_method,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    created_at,\n                    disabled_at,\n                    claims_imports as \"claims_imports: Json<UpstreamOAuthProviderClaimsImports>\",\n                    jwks_uri_override,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters as \"additional_parameters: Json<Vec<(String, String)>>\",\n                    forward_login_hint,\n                    on_backchannel_logout,\n                    registration_token_required\n\n                FROM upstream_oauth_providers\n                WHERE disabled_at IS NULL\n                ORDER BY ui_order ASC, upstream_oauth_provider_id ASC\n            ",
++  "query": "\n                SELECT\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    client_id,\n                    encrypted_client_secret,\n                    token_endpoint_signing_alg,\n                    token_endpoint_auth_method,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    created_at,\n                    disabled_at,\n                    claims_imports as \"claims_imports: Json<UpstreamOAuthProviderClaimsImports>\",\n                    jwks_uri_override,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters as \"additional_parameters: Json<Vec<(String, String)>>\",\n                    forward_login_hint,\n                    on_backchannel_logout,\n                    registration_token_required,\n                    attribute_requirements as \"attribute_requirements: Json<Vec<AttributeRequirement>>\"\n\n                FROM upstream_oauth_providers\n                WHERE disabled_at IS NULL\n                ORDER BY ui_order ASC, upstream_oauth_provider_id ASC\n            ",
+   "describe": {
+     "columns": [
+       {
+@@ -132,6 +132,11 @@
+         "ordinal": 25,
+         "name": "registration_token_required",
+         "type_info": "Bool"
++      },
++      {
++        "ordinal": 26,
++        "name": "attribute_requirements: Json<Vec<AttributeRequirement>>",
++        "type_info": "Jsonb"
+       }
+     ],
+     "parameters": {
+@@ -163,8 +168,9 @@
+       true,
+       false,
+       false,
++      false,
+       false
+     ]
+   },
+-  "hash": "ec53297b6bdd23bc15bda823869fa1b3cc6e0991897274636afefcd1a62bdbff"
++  "hash": "47aa5db7221a39be44fbc85f5eeeea6bbe1c139b00c143c0bf4c74484e82ef99"
+ }
+diff --git a/crates/storage-pg/.sqlx/query-82aaee10fac6db827cc60f8b2571462c443e686349cca3e9788dd93e21aa025e.json b/crates/storage-pg/.sqlx/query-82aaee10fac6db827cc60f8b2571462c443e686349cca3e9788dd93e21aa025e.json
+deleted file mode 100644
+index fd078bbc8090..000000000000
+--- a/crates/storage-pg/.sqlx/query-82aaee10fac6db827cc60f8b2571462c443e686349cca3e9788dd93e21aa025e.json
++++ /dev/null
+@@ -1,47 +0,0 @@
+-{
+-  "db_name": "PostgreSQL",
+-  "query": "\n                INSERT INTO upstream_oauth_providers (\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    token_endpoint_auth_method,\n                    token_endpoint_signing_alg,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    client_id,\n                    encrypted_client_secret,\n                    claims_imports,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    jwks_uri_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters,\n                    forward_login_hint,\n                    ui_order,\n                    on_backchannel_logout,\n                    registration_token_required,\n                    created_at\n                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,\n                          $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,\n                          $21, $22, $23, $24, $25, $26)\n                ON CONFLICT (upstream_oauth_provider_id)\n                    DO UPDATE\n                    SET\n                        issuer = EXCLUDED.issuer,\n                        human_name = EXCLUDED.human_name,\n                        brand_name = EXCLUDED.brand_name,\n                        scope = EXCLUDED.scope,\n                        token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method,\n                        token_endpoint_signing_alg = EXCLUDED.token_endpoint_signing_alg,\n                        id_token_signed_response_alg = EXCLUDED.id_token_signed_response_alg,\n                        fetch_userinfo = EXCLUDED.fetch_userinfo,\n                        userinfo_signed_response_alg = EXCLUDED.userinfo_signed_response_alg,\n                        disabled_at = NULL,\n                        client_id = EXCLUDED.client_id,\n                        encrypted_client_secret = EXCLUDED.encrypted_client_secret,\n                        claims_imports = EXCLUDED.claims_imports,\n                        authorization_endpoint_override = EXCLUDED.authorization_endpoint_override,\n                        token_endpoint_override = EXCLUDED.token_endpoint_override,\n                        userinfo_endpoint_override = EXCLUDED.userinfo_endpoint_override,\n                        jwks_uri_override = EXCLUDED.jwks_uri_override,\n                        discovery_mode = EXCLUDED.discovery_mode,\n                        pkce_mode = EXCLUDED.pkce_mode,\n                        response_mode = EXCLUDED.response_mode,\n                        additional_parameters = EXCLUDED.additional_parameters,\n                        forward_login_hint = EXCLUDED.forward_login_hint,\n                        ui_order = EXCLUDED.ui_order,\n                        on_backchannel_logout = EXCLUDED.on_backchannel_logout,\n                        registration_token_required = EXCLUDED.registration_token_required\n                RETURNING created_at\n            ",
+-  "describe": {
+-    "columns": [
+-      {
+-        "ordinal": 0,
+-        "name": "created_at",
+-        "type_info": "Timestamptz"
+-      }
+-    ],
+-    "parameters": {
+-      "Left": [
+-        "Uuid",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Bool",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Jsonb",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Text",
+-        "Jsonb",
+-        "Bool",
+-        "Int4",
+-        "Text",
+-        "Bool",
+-        "Timestamptz"
+-      ]
+-    },
+-    "nullable": [
+-      false
+-    ]
+-  },
+-  "hash": "82aaee10fac6db827cc60f8b2571462c443e686349cca3e9788dd93e21aa025e"
+-}
+diff --git a/crates/storage-pg/.sqlx/query-c80f6e8169a4b0e76168d851bcb1b7b05caef229399ea0f61e0d7a5788034309.json b/crates/storage-pg/.sqlx/query-acf46d8425fe54ccbd0c7d94cbc9d96fc9830ff2a40825c12759d364ad3a65bf.json
+similarity index 90%
+rename from crates/storage-pg/.sqlx/query-c80f6e8169a4b0e76168d851bcb1b7b05caef229399ea0f61e0d7a5788034309.json
+rename to crates/storage-pg/.sqlx/query-acf46d8425fe54ccbd0c7d94cbc9d96fc9830ff2a40825c12759d364ad3a65bf.json
+index 7ecf3d931450..e37eb8fba77f 100644
+--- a/crates/storage-pg/.sqlx/query-c80f6e8169a4b0e76168d851bcb1b7b05caef229399ea0f61e0d7a5788034309.json
++++ b/crates/storage-pg/.sqlx/query-acf46d8425fe54ccbd0c7d94cbc9d96fc9830ff2a40825c12759d364ad3a65bf.json
+@@ -1,6 +1,6 @@
+ {
+   "db_name": "PostgreSQL",
+-  "query": "\n                SELECT\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    client_id,\n                    encrypted_client_secret,\n                    token_endpoint_signing_alg,\n                    token_endpoint_auth_method,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    created_at,\n                    disabled_at,\n                    claims_imports as \"claims_imports: Json<UpstreamOAuthProviderClaimsImports>\",\n                    jwks_uri_override,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters as \"additional_parameters: Json<Vec<(String, String)>>\",\n                    forward_login_hint,\n                    on_backchannel_logout,\n                    registration_token_required\n                FROM upstream_oauth_providers\n                WHERE upstream_oauth_provider_id = $1\n            ",
++  "query": "\n                SELECT\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    client_id,\n                    encrypted_client_secret,\n                    token_endpoint_signing_alg,\n                    token_endpoint_auth_method,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    created_at,\n                    disabled_at,\n                    claims_imports as \"claims_imports: Json<UpstreamOAuthProviderClaimsImports>\",\n                    jwks_uri_override,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters as \"additional_parameters: Json<Vec<(String, String)>>\",\n                    forward_login_hint,\n                    on_backchannel_logout,\n                    registration_token_required,\n                    attribute_requirements as \"attribute_requirements: Json<Vec<AttributeRequirement>>\"\n                FROM upstream_oauth_providers\n                WHERE upstream_oauth_provider_id = $1\n            ",
+   "describe": {
+     "columns": [
+       {
+@@ -132,6 +132,11 @@
+         "ordinal": 25,
+         "name": "registration_token_required",
+         "type_info": "Bool"
++      },
++      {
++        "ordinal": 26,
++        "name": "attribute_requirements: Json<Vec<AttributeRequirement>>",
++        "type_info": "Jsonb"
+       }
+     ],
+     "parameters": {
+@@ -165,8 +170,9 @@
+       true,
+       false,
+       false,
++      false,
+       false
+     ]
+   },
+-  "hash": "c80f6e8169a4b0e76168d851bcb1b7b05caef229399ea0f61e0d7a5788034309"
++  "hash": "acf46d8425fe54ccbd0c7d94cbc9d96fc9830ff2a40825c12759d364ad3a65bf"
+ }
+diff --git a/crates/storage-pg/.sqlx/query-c43a4a444582ff12d99ff5e84d68b735e30cf89de89fc76e9c45f21eb01bbdde.json b/crates/storage-pg/.sqlx/query-c43a4a444582ff12d99ff5e84d68b735e30cf89de89fc76e9c45f21eb01bbdde.json
+new file mode 100644
+index 000000000000..7ca1fe340649
+--- /dev/null
++++ b/crates/storage-pg/.sqlx/query-c43a4a444582ff12d99ff5e84d68b735e30cf89de89fc76e9c45f21eb01bbdde.json
+@@ -0,0 +1,48 @@
++{
++  "db_name": "PostgreSQL",
++  "query": "\n                INSERT INTO upstream_oauth_providers (\n                    upstream_oauth_provider_id,\n                    issuer,\n                    human_name,\n                    brand_name,\n                    scope,\n                    token_endpoint_auth_method,\n                    token_endpoint_signing_alg,\n                    id_token_signed_response_alg,\n                    fetch_userinfo,\n                    userinfo_signed_response_alg,\n                    client_id,\n                    encrypted_client_secret,\n                    claims_imports,\n                    authorization_endpoint_override,\n                    token_endpoint_override,\n                    userinfo_endpoint_override,\n                    jwks_uri_override,\n                    discovery_mode,\n                    pkce_mode,\n                    response_mode,\n                    additional_parameters,\n                    forward_login_hint,\n                    ui_order,\n                    on_backchannel_logout,\n                    registration_token_required,\n                    created_at,\n                    attribute_requirements\n                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,\n                          $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,\n                          $21, $22, $23, $24, $25, $26, $27)\n                ON CONFLICT (upstream_oauth_provider_id)\n                    DO UPDATE\n                    SET\n                        issuer = EXCLUDED.issuer,\n                        human_name = EXCLUDED.human_name,\n                        brand_name = EXCLUDED.brand_name,\n                        scope = EXCLUDED.scope,\n                        token_endpoint_auth_method = EXCLUDED.token_endpoint_auth_method,\n                        token_endpoint_signing_alg = EXCLUDED.token_endpoint_signing_alg,\n                        id_token_signed_response_alg = EXCLUDED.id_token_signed_response_alg,\n                        fetch_userinfo = EXCLUDED.fetch_userinfo,\n                        userinfo_signed_response_alg = EXCLUDED.userinfo_signed_response_alg,\n                        disabled_at = NULL,\n                        client_id = EXCLUDED.client_id,\n                        encrypted_client_secret = EXCLUDED.encrypted_client_secret,\n                        claims_imports = EXCLUDED.claims_imports,\n                        authorization_endpoint_override = EXCLUDED.authorization_endpoint_override,\n                        token_endpoint_override = EXCLUDED.token_endpoint_override,\n                        userinfo_endpoint_override = EXCLUDED.userinfo_endpoint_override,\n                        jwks_uri_override = EXCLUDED.jwks_uri_override,\n                        discovery_mode = EXCLUDED.discovery_mode,\n                        pkce_mode = EXCLUDED.pkce_mode,\n                        response_mode = EXCLUDED.response_mode,\n                        additional_parameters = EXCLUDED.additional_parameters,\n                        forward_login_hint = EXCLUDED.forward_login_hint,\n                        ui_order = EXCLUDED.ui_order,\n                        on_backchannel_logout = EXCLUDED.on_backchannel_logout,\n                        registration_token_required = EXCLUDED.registration_token_required,\n                        attribute_requirements = EXCLUDED.attribute_requirements\n                RETURNING created_at\n            ",
++  "describe": {
++    "columns": [
++      {
++        "ordinal": 0,
++        "name": "created_at",
++        "type_info": "Timestamptz"
++      }
++    ],
++    "parameters": {
++      "Left": [
++        "Uuid",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Bool",
++        "Text",
++        "Text",
++        "Text",
++        "Jsonb",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Text",
++        "Jsonb",
++        "Bool",
++        "Int4",
++        "Text",
++        "Bool",
++        "Timestamptz",
++        "Jsonb"
++      ]
++    },
++    "nullable": [
++      false
++    ]
++  },
++  "hash": "c43a4a444582ff12d99ff5e84d68b735e30cf89de89fc76e9c45f21eb01bbdde"
++}
+diff --git a/crates/storage-pg/.sqlx/query-212e0ce75c5e8b73e95b3a9505365192f1b5c133fcda65894add35dc5ae62295.json b/crates/storage-pg/.sqlx/query-ca51337ae8ab66cb3c19b408d202b71ea9d06adf584e97cbf883b47d95c6482c.json
+similarity index 77%
+rename from crates/storage-pg/.sqlx/query-212e0ce75c5e8b73e95b3a9505365192f1b5c133fcda65894add35dc5ae62295.json
+rename to crates/storage-pg/.sqlx/query-ca51337ae8ab66cb3c19b408d202b71ea9d06adf584e97cbf883b47d95c6482c.json
+index de285dbbab7a..96a1def69c0a 100644
+--- a/crates/storage-pg/.sqlx/query-212e0ce75c5e8b73e95b3a9505365192f1b5c133fcda65894add35dc5ae62295.json
++++ b/crates/storage-pg/.sqlx/query-ca51337ae8ab66cb3c19b408d202b71ea9d06adf584e97cbf883b47d95c6482c.json
+@@ -1,6 +1,6 @@
+ {
+   "db_name": "PostgreSQL",
+-  "query": "\n            INSERT INTO upstream_oauth_providers (\n                upstream_oauth_provider_id,\n                issuer,\n                human_name,\n                brand_name,\n                scope,\n                token_endpoint_auth_method,\n                token_endpoint_signing_alg,\n                id_token_signed_response_alg,\n                fetch_userinfo,\n                userinfo_signed_response_alg,\n                client_id,\n                encrypted_client_secret,\n                claims_imports,\n                authorization_endpoint_override,\n                token_endpoint_override,\n                userinfo_endpoint_override,\n                jwks_uri_override,\n                discovery_mode,\n                pkce_mode,\n                response_mode,\n                forward_login_hint,\n                on_backchannel_logout,\n                registration_token_required,\n                created_at\n            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,\n                      $12, $13, $14, $15, $16, $17, $18, $19, $20,\n                      $21, $22, $23, $24)\n        ",
++  "query": "\n            INSERT INTO upstream_oauth_providers (\n                upstream_oauth_provider_id,\n                issuer,\n                human_name,\n                brand_name,\n                scope,\n                token_endpoint_auth_method,\n                token_endpoint_signing_alg,\n                id_token_signed_response_alg,\n                fetch_userinfo,\n                userinfo_signed_response_alg,\n                client_id,\n                encrypted_client_secret,\n                claims_imports,\n                authorization_endpoint_override,\n                token_endpoint_override,\n                userinfo_endpoint_override,\n                jwks_uri_override,\n                discovery_mode,\n                pkce_mode,\n                response_mode,\n                forward_login_hint,\n                on_backchannel_logout,\n                registration_token_required,\n                created_at,\n                attribute_requirements\n            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,\n                      $12, $13, $14, $15, $16, $17, $18, $19, $20,\n                      $21, $22, $23, $24, $25)\n        ",
+   "describe": {
+     "columns": [],
+     "parameters": {
+@@ -28,10 +28,11 @@
+         "Bool",
+         "Text",
+         "Bool",
+-        "Timestamptz"
++        "Timestamptz",
++        "Jsonb"
+       ]
+     },
+     "nullable": []
+   },
+-  "hash": "212e0ce75c5e8b73e95b3a9505365192f1b5c133fcda65894add35dc5ae62295"
++  "hash": "ca51337ae8ab66cb3c19b408d202b71ea9d06adf584e97cbf883b47d95c6482c"
+ }
+diff --git a/crates/storage-pg/migrations/20260403144138_upstream_oauth2_providers_registration_token_required.sql b/crates/storage-pg/migrations/20261215000001_upstream_oauth2_attribute_requirements.sql
+similarity index 59%
+copy from crates/storage-pg/migrations/20260403144138_upstream_oauth2_providers_registration_token_required.sql
+copy to crates/storage-pg/migrations/20261215000001_upstream_oauth2_attribute_requirements.sql
+index 7570b5c7d7ba..8a8dd6fccde9 100644
+--- a/crates/storage-pg/migrations/20260403144138_upstream_oauth2_providers_registration_token_required.sql
++++ b/crates/storage-pg/migrations/20261215000001_upstream_oauth2_attribute_requirements.sql
+@@ -3,7 +3,5 @@
+ -- SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+ -- Please see LICENSE files in the repository root for full details.
+ 
+--- Adds a `registration_token_required` column to the UpstreamOauthProvider table
+-
+ ALTER TABLE upstream_oauth_providers
+-  ADD COLUMN registration_token_required BOOLEAN NOT NULL DEFAULT FALSE;
+\ No newline at end of file
++    ADD COLUMN attribute_requirements JSONB NOT NULL DEFAULT '[]'::jsonb;
+diff --git a/crates/storage-pg/src/iden.rs b/crates/storage-pg/src/iden.rs
+index 0a9871046f6a..bc6ff275b6b0 100644
+--- a/crates/storage-pg/src/iden.rs
++++ b/crates/storage-pg/src/iden.rs
+@@ -154,6 +154,7 @@ pub enum UpstreamOAuthProviders {
+     CreatedAt,
+     DisabledAt,
+     ClaimsImports,
++    AttributeRequirements,
+     DiscoveryMode,
+     PkceMode,
+     ResponseMode,
+diff --git a/crates/storage-pg/src/upstream_oauth2/mod.rs b/crates/storage-pg/src/upstream_oauth2/mod.rs
+index 18c79a20919b..7d0f40a29666 100644
+--- a/crates/storage-pg/src/upstream_oauth2/mod.rs
++++ b/crates/storage-pg/src/upstream_oauth2/mod.rs
+@@ -40,29 +40,107 @@ mod tests {
+ 
+     use crate::PgRepository;
+ 
++    #[sqlx::test(migrator = "crate::MIGRATOR")]
++    async fn test_provider_attribute_requirements(pool: PgPool) {
++        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
++        let clock = MockClock::default();
++        let mut repo = PgRepository::from_pool(&pool).await.unwrap();
++        let params = |attribute_requirements| UpstreamOAuthProviderParams {
++            issuer: Some("https://example.com/".to_owned()),
++            human_name: None,
++            brand_name: None,
++            scope: Scope::from_iter([OPENID]),
++            token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
++            id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++            attribute_requirements,
++            fetch_userinfo: false,
++            userinfo_signed_response_alg: None,
++            token_endpoint_signing_alg: None,
++            client_id: "client-id".to_owned(),
++            encrypted_client_secret: None,
++            claims_imports: UpstreamOAuthProviderClaimsImports::default(),
++            token_endpoint_override: None,
++            authorization_endpoint_override: None,
++            userinfo_endpoint_override: None,
++            jwks_uri_override: None,
++            discovery_mode: mas_data_model::UpstreamOAuthProviderDiscoveryMode::Oidc,
++            pkce_mode: mas_data_model::UpstreamOAuthProviderPkceMode::Auto,
++            response_mode: None,
++            additional_authorization_parameters: Vec::new(),
++            forward_login_hint: false,
++            ui_order: 0,
++            on_backchannel_logout: UpstreamOAuthProviderOnBackchannelLogout::DoNothing,
++            registration_token_required: false,
++        };
++        let requirements = vec![mas_data_model::UpstreamOAuthProviderAttributeRequirement {
++            attribute: "groups".to_owned(),
++            value: Some("admin".to_owned()),
++            one_of: Some(vec!["staff".to_owned()]),
++        }];
++        let provider = repo
++            .upstream_oauth_provider()
++            .add(&mut rng, &clock, params(requirements.clone()))
++            .await
++            .unwrap();
++        assert_eq!(provider.attribute_requirements, requirements);
++        assert_eq!(
++            repo.upstream_oauth_provider()
++                .lookup(provider.id)
++                .await
++                .unwrap()
++                .unwrap()
++                .attribute_requirements,
++            requirements
++        );
++        for requirements in [Vec::new(), requirements] {
++            let updated = repo
++                .upstream_oauth_provider()
++                .upsert(&clock, provider.id, params(requirements.clone()))
++                .await
++                .unwrap();
++            assert_eq!(updated.attribute_requirements, requirements);
++            let fetched = repo
++                .upstream_oauth_provider()
++                .lookup(provider.id)
++                .await
++                .unwrap()
++                .unwrap();
++            assert_eq!(fetched.attribute_requirements, requirements);
++            let all = repo.upstream_oauth_provider().all_enabled().await.unwrap();
++            assert_eq!(all[0].attribute_requirements, requirements);
++            let page = repo
++                .upstream_oauth_provider()
++                .list(UpstreamOAuthProviderFilter::new(), Pagination::first(10))
++                .await
++                .unwrap();
++            assert_eq!(page.edges[0].node.attribute_requirements, requirements);
++        }
++    }
++
+     #[sqlx::test(migrator = "crate::MIGRATOR")]
+     async fn test_repository(pool: PgPool) {
+         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
+         let clock = MockClock::default();
+         let mut repo = PgRepository::from_pool(&pool).await.unwrap();
+ 
+         // The provider list should be empty at the start
+         let all_providers = repo.upstream_oauth_provider().all_enabled().await.unwrap();
+         assert_eq!(all_providers, []);
+ 
+         // Let's add a provider
+         let provider = repo
+             .upstream_oauth_provider()
+             .add(
+                 &mut rng,
+                 &clock,
+                 UpstreamOAuthProviderParams {
+                     issuer: Some("https://example.com/".to_owned()),
+                     human_name: None,
+                     brand_name: None,
+                     scope: Scope::from_iter([OPENID]),
+                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     token_endpoint_signing_alg: None,
+@@ -383,6 +461,7 @@ mod tests {
+                         brand_name: None,
+                         scope: scope.clone(),
+                         token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
++                        attribute_requirements: Vec::new(),
+                         fetch_userinfo: false,
+                         userinfo_signed_response_alg: None,
+                         token_endpoint_signing_alg: None,
+@@ -523,6 +602,7 @@ mod tests {
+                     scope,
+                     token_endpoint_auth_method: UpstreamOAuthProviderTokenAuthMethod::None,
+                     id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     token_endpoint_signing_alg: None,
+diff --git a/crates/storage-pg/src/upstream_oauth2/provider.rs b/crates/storage-pg/src/upstream_oauth2/provider.rs
+index 5ae09111476e..3c6dcdfc59fe 100644
+--- a/crates/storage-pg/src/upstream_oauth2/provider.rs
++++ b/crates/storage-pg/src/upstream_oauth2/provider.rs
+@@ -8,7 +8,9 @@
+ use async_trait::async_trait;
+ use chrono::{DateTime, Utc};
+ use mas_data_model::{
+-    Clock, UlidExt as _, UpstreamOAuthProvider, UpstreamOAuthProviderClaimsImports,
++    Clock, UlidExt as _, UpstreamOAuthProvider,
++    UpstreamOAuthProviderAttributeRequirement as AttributeRequirement,
++    UpstreamOAuthProviderClaimsImports,
+ };
+ use mas_storage::{
+     Page, Pagination,
+@@ -66,6 +68,7 @@ struct ProviderLookup {
+     created_at: DateTime<Utc>,
+     disabled_at: Option<DateTime<Utc>>,
+     claims_imports: Json<UpstreamOAuthProviderClaimsImports>,
++    attribute_requirements: Json<Vec<AttributeRequirement>>,
+     jwks_uri_override: Option<String>,
+     authorization_endpoint_override: Option<String>,
+     token_endpoint_override: Option<String>,
+@@ -221,6 +224,7 @@ impl TryFrom<ProviderLookup> for UpstreamOAuthProvider {
+             token_endpoint_auth_method,
+             token_endpoint_signing_alg,
+             id_token_signed_response_alg,
++            attribute_requirements: value.attribute_requirements.0,
+             fetch_userinfo: value.fetch_userinfo,
+             userinfo_signed_response_alg,
+             created_at: value.created_at,
+@@ -296,7 +300,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                     additional_parameters as "additional_parameters: Json<Vec<(String, String)>>",
+                     forward_login_hint,
+                     on_backchannel_logout,
+-                    registration_token_required
++                    registration_token_required,
++                    attribute_requirements as "attribute_requirements: Json<Vec<AttributeRequirement>>"
+                 FROM upstream_oauth_providers
+                 WHERE upstream_oauth_provider_id = $1
+             "#,
+@@ -360,10 +365,11 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                 forward_login_hint,
+                 on_backchannel_logout,
+                 registration_token_required,
+-                created_at
++                created_at,
++                attribute_requirements
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                       $12, $13, $14, $15, $16, $17, $18, $19, $20,
+-                      $21, $22, $23, $24)
++                      $21, $22, $23, $24, $25)
+         "#,
+             Uuid::from(id),
+             params.issuer.as_deref(),
+@@ -404,22 +410,24 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+             params.on_backchannel_logout.as_str(),
+             params.registration_token_required,
+             created_at,
++            Json(&params.attribute_requirements) as _,
+         )
+         .traced()
+         .execute(&mut *self.conn)
+         .await?;
+ 
+         Ok(UpstreamOAuthProvider {
+             id,
+             issuer: params.issuer,
+             human_name: params.human_name,
+             brand_name: params.brand_name,
+             scope: params.scope,
+             client_id: params.client_id,
+             encrypted_client_secret: params.encrypted_client_secret,
+             token_endpoint_signing_alg: params.token_endpoint_signing_alg,
+             token_endpoint_auth_method: params.token_endpoint_auth_method,
+             id_token_signed_response_alg: params.id_token_signed_response_alg,
++            attribute_requirements: params.attribute_requirements,
+             fetch_userinfo: params.fetch_userinfo,
+             userinfo_signed_response_alg: params.userinfo_signed_response_alg,
+             created_at,
+@@ -550,10 +558,11 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                     ui_order,
+                     on_backchannel_logout,
+                     registration_token_required,
+-                    created_at
++                    created_at,
++                    attribute_requirements
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                           $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+-                          $21, $22, $23, $24, $25, $26)
++                          $21, $22, $23, $24, $25, $26, $27)
+                 ON CONFLICT (upstream_oauth_provider_id)
+                     DO UPDATE
+                     SET
+@@ -581,7 +590,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                         forward_login_hint = EXCLUDED.forward_login_hint,
+                         ui_order = EXCLUDED.ui_order,
+                         on_backchannel_logout = EXCLUDED.on_backchannel_logout,
+-                        registration_token_required = EXCLUDED.registration_token_required
++                        registration_token_required = EXCLUDED.registration_token_required,
++                        attribute_requirements = EXCLUDED.attribute_requirements
+                 RETURNING created_at
+             "#,
+             Uuid::from(id),
+@@ -625,22 +635,24 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+             params.on_backchannel_logout.as_str(),
+             params.registration_token_required,
+             created_at,
++            Json(&params.attribute_requirements) as _,
+         )
+         .traced()
+         .fetch_one(&mut *self.conn)
+         .await?;
+ 
+         Ok(UpstreamOAuthProvider {
+             id,
+             issuer: params.issuer,
+             human_name: params.human_name,
+             brand_name: params.brand_name,
+             scope: params.scope,
+             client_id: params.client_id,
+             encrypted_client_secret: params.encrypted_client_secret,
+             token_endpoint_signing_alg: params.token_endpoint_signing_alg,
+             token_endpoint_auth_method: params.token_endpoint_auth_method,
+             id_token_signed_response_alg: params.id_token_signed_response_alg,
++            attribute_requirements: params.attribute_requirements,
+             fetch_userinfo: params.fetch_userinfo,
+             userinfo_signed_response_alg: params.userinfo_signed_response_alg,
+             created_at,
+@@ -886,6 +898,13 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                 )),
+                 ProviderLookupIden::RegistrationTokenRequired,
+             )
++            .expr_as(
++                Expr::col((
++                    UpstreamOAuthProviders::Table,
++                    UpstreamOAuthProviders::AttributeRequirements,
++                )),
++                ProviderLookupIden::AttributeRequirements,
++            )
+             .from(UpstreamOAuthProviders::Table)
+             .apply_filter(filter)
+             .generate_pagination(
+@@ -979,7 +998,8 @@ impl UpstreamOAuthProviderRepository for PgUpstreamOAuthProviderRepository<'_> {
+                     additional_parameters as "additional_parameters: Json<Vec<(String, String)>>",
+                     forward_login_hint,
+                     on_backchannel_logout,
+-                    registration_token_required
++                    registration_token_required,
++                    attribute_requirements as "attribute_requirements: Json<Vec<AttributeRequirement>>"
+ 
+                 FROM upstream_oauth_providers
+                 WHERE disabled_at IS NULL
+diff --git a/crates/storage-pg/src/user/registration.rs b/crates/storage-pg/src/user/registration.rs
+index bf2f38e990dd..e28d1f3af5ec 100644
+--- a/crates/storage-pg/src/user/registration.rs
++++ b/crates/storage-pg/src/user/registration.rs
+@@ -973,6 +973,7 @@ mod tests {
+                     authorization_endpoint_override: None,
+                     token_endpoint_override: None,
+                     userinfo_endpoint_override: None,
++                    attribute_requirements: Vec::new(),
+                     fetch_userinfo: false,
+                     userinfo_signed_response_alg: None,
+                     jwks_uri_override: None,
+diff --git a/crates/storage-pg/src/user/tests.rs b/crates/storage-pg/src/user/tests.rs
+index bde1db7225fe..d967886d2625 100644
+--- a/crates/storage-pg/src/user/tests.rs
++++ b/crates/storage-pg/src/user/tests.rs
+@@ -760,6 +760,7 @@ async fn test_user_session(pool: PgPool) {
+                     mas_data_model::UpstreamOAuthProviderTokenAuthMethod::None,
+                 token_endpoint_signing_alg: None,
+                 id_token_signed_response_alg: JsonWebSignatureAlg::Rs256,
++                attribute_requirements: Vec::new(),
+                 fetch_userinfo: false,
+                 userinfo_signed_response_alg: None,
+                 client_id: "client".to_owned(),
+diff --git a/crates/storage/src/upstream_oauth2/provider.rs b/crates/storage/src/upstream_oauth2/provider.rs
+index 4203067bcddd..5715a79b4895 100644
+--- a/crates/storage/src/upstream_oauth2/provider.rs
++++ b/crates/storage/src/upstream_oauth2/provider.rs
+@@ -71,6 +71,9 @@ pub struct UpstreamOAuthProviderParams {
+     /// How claims should be imported from the upstream provider
+     pub claims_imports: UpstreamOAuthProviderClaimsImports,
+ 
++    /// Requirements checked before completing upstream authentication
++    pub attribute_requirements: Vec<mas_data_model::UpstreamOAuthProviderAttributeRequirement>,
++
+     /// The URL to use as the authorization endpoint. If `None`, the URL will be
+     /// discovered
+     pub authorization_endpoint_override: Option<Url>,
+diff --git a/crates/syn2mas/src/mas_writer/snapshots/syn2mas__mas_writer__test__write_user_with_upstream_provider_link.snap b/crates/syn2mas/src/mas_writer/snapshots/syn2mas__mas_writer__test__write_user_with_upstream_provider_link.snap
+index ace3b53436f5..e35738477ce2 100644
+--- a/crates/syn2mas/src/mas_writer/snapshots/syn2mas__mas_writer__test__write_user_with_upstream_provider_link.snap
++++ b/crates/syn2mas/src/mas_writer/snapshots/syn2mas__mas_writer__test__write_user_with_upstream_provider_link.snap
+@@ -11,6 +11,7 @@ upstream_oauth_links:
+     user_id: 00000000-0000-0000-0000-000000000001
+ upstream_oauth_providers:
+   - additional_parameters: ~
++    attribute_requirements: "[]"
+     authorization_endpoint_override: ~
+     brand_name: ~
+     claims_imports: "{}"
+diff --git a/crates/syn2mas/src/synapse_reader/config/oidc.rs b/crates/syn2mas/src/synapse_reader/config/oidc.rs
+index ffa2f35d43e4..e339e155c25c 100644
+--- a/crates/syn2mas/src/synapse_reader/config/oidc.rs
++++ b/crates/syn2mas/src/synapse_reader/config/oidc.rs
+@@ -346,6 +346,7 @@ impl OidcProvider {
+             jwks_uri: self.jwks_uri,
+             response_mode,
+             claims_imports,
++            attribute_requirements: Vec::new(),
+             additional_authorization_parameters,
+             forward_login_hint: self.forward_login_hint,
+             on_backchannel_logout,
+diff --git a/crates/templates/src/context.rs b/crates/templates/src/context.rs
+index ea17c45e62a7..e86a62602b54 100644
+--- a/crates/templates/src/context.rs
++++ b/crates/templates/src/context.rs
+@@ -1875,6 +1875,7 @@ impl TemplateContext for UpstreamRegister {
+                 token_endpoint_override: None,
+                 jwks_uri_override: None,
+                 userinfo_endpoint_override: None,
++                attribute_requirements: Vec::new(),
+                 fetch_userinfo: false,
+                 userinfo_signed_response_alg: None,
+                 discovery_mode: UpstreamOAuthProviderDiscoveryMode::Oidc,
+diff --git a/docs/config.schema.json b/docs/config.schema.json
+index 78cdeaffbba7..5d279dab8fd2 100644
+--- a/docs/config.schema.json
++++ b/docs/config.schema.json
+@@ -2386,6 +2386,13 @@
+             }
+           ]
+         },
++        "attribute_requirements": {
++          "description": "Requirements that must all pass before login, registration or account\nlinking. Checked against UserInfo when `fetch_userinfo` is enabled,\notherwise against verified ID-token claims. Defaults to no requirements.",
++          "type": "array",
++          "items": {
++            "$ref": "#/definitions/AttributeRequirement"
++          }
++        },
+         "additional_authorization_parameters": {
+           "description": "Additional parameters to include in the authorization request.\n\nEach value is a [`MiniJinja`] template. The template context\nexposes:\n\n- `params`: a map containing the raw query parameters from the\n  downstream authorization request. The map is empty when the upstream\n  login was not initiated by a downstream OAuth/OIDC authorization\n  request (e.g. account linking, direct login from the login page).\n- `logged_out`: a boolean that is `true` when the browser recently\n  signed out of MAS and has no active session. This lets you force a\n  fresh prompt at the upstream provider after sign-out — otherwise a\n  provider that still has a live session would silently sign the user\n  back in.\n\n[`MiniJinja`]: https://docs.rs/minijinja\n\nTemplates that render to an empty string are dropped — so\nreferencing a downstream parameter that wasn't supplied (e.g.\n`{{ params.login_hint }}`) results in no parameter being\nforwarded, rather than an empty one.\n\nPlain strings (without `{{ … }}`) are valid templates that render\nto themselves.\n\nExample:\n\n```yaml\nadditional_authorization_parameters:\n  login_hint: \"{{ params.login_hint }}\"\n  acr_values: \"{{ params.acr_values }}\"\n  kc_idp_hint: \"saml\"\n  # Force re-authentication at the upstream provider after sign-out.\n  # Keycloak only supports `prompt=login`, not `prompt=select_account`.\n  prompt: \"{% if logged_out %}login{% endif %}\"\n```\n\n`params` exposes the entire raw query string of the downstream\nrequest (including `client_id`, `state`, `code_challenge`, …).\nForward specific keys deliberately; don't blindly proxy the\nwhole map.\n\nOrder of keys is not preserved.",
+           "type": "object",
+@@ -2736,6 +2743,37 @@
+         }
+       }
+     },
++    "AttributeRequirement": {
++      "description": "A requirement on a top-level claim returned by the upstream provider.\n\nString values are matched exactly and case-sensitively. For array claims,\nany element may match. If both `value` and `one_of` are supplied, either\nmay match. If neither is supplied, the claim only needs to exist.",
++      "type": "object",
++      "properties": {
++        "attribute": {
++          "description": "The name of the claim. Dots are literal, not a path into nested claims.",
++          "type": "string"
++        },
++        "value": {
++          "description": "An accepted string value.",
++          "type": [
++            "string",
++            "null"
++          ]
++        },
++        "one_of": {
++          "description": "Alternative accepted string values. An empty list matches no values.",
++          "type": [
++            "array",
++            "null"
++          ],
++          "items": {
++            "type": "string"
++          }
++        }
++      },
++      "additionalProperties": false,
++      "required": [
++        "attribute"
++      ]
++    },
+     "OnBackchannelLogout": {
+       "description": "What to do when receiving an OIDC Backchannel logout request.",
+       "oneOf": [
+diff --git a/docs/reference/configuration.md b/docs/reference/configuration.md
+index ace110445c31..de9456812274 100644
+--- a/docs/reference/configuration.md
++++ b/docs/reference/configuration.md
+@@ -838,6 +838,22 @@ upstream_oauth2:
+       # In most cases, it should always include `openid` scope
+       scope: "openid email profile"
+ 
++      # Restrict login, registration and account linking by upstream claims.
++      # Defaults to [] (no restrictions). Every requirement must pass.
++      # Claims come from UserInfo when fetch_userinfo is true, otherwise from
++      # the verified ID token. Callback parameters are never used.
++      # Attribute names are literal top-level keys, not dotted paths.
++      # String matches are exact and case-sensitive; array claims match when
++      # any string element matches. value and one_of are alternatives.
++      # With neither value nor one_of, the claim only needs to exist (even null).
++      # An empty one_of list matches no values.
++      #attribute_requirements:
++      #  - attribute: groups
++      #    value: "matrix-users"
++      #  - attribute: department
++      #    one_of: ["engineering", "support"]
++      #  - attribute: picture
++
+       # How the provider configuration and endpoints should be discovered
+       # Possible values are:
+       #  - `oidc`: discover the provider through OIDC discovery,

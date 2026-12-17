@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Frederik Schwan <frederik@tty42.de>
+Date: Wed, 16 Dec 2026 13:07:27 +0100
+Subject: [PATCH] Preserve OIDC attribute requirements when migrating from
+ Synapse
+
+Import attribute_requirements into MAS provider configuration instead of
+warning and discarding them. Cover omitted, empty, and populated
+requirements in a migration test and document their claim source.
+---
+ .../syn2mas/src/synapse_reader/config/oidc.rs | 43 ++++++++++++++++---
+ docs/setup/migration.md                       |  4 ++
+ 2 files changed, 40 insertions(+), 7 deletions(-)
+
+diff --git a/crates/syn2mas/src/synapse_reader/config/oidc.rs b/crates/syn2mas/src/synapse_reader/config/oidc.rs
+index e339e155c25c..a62ea9bb3284 100644
+--- a/crates/syn2mas/src/synapse_reader/config/oidc.rs
++++ b/crates/syn2mas/src/synapse_reader/config/oidc.rs
+@@ -168,8 +168,8 @@ pub struct OidcProvider {
+     #[serde(default)]
+     user_profile_method: UserProfileMethod,
+ 
+-    // Unsupported, we want to shout about it
+-    attribute_requirements: Option<serde_json::Value>,
++    #[serde(default)]
++    attribute_requirements: Vec<mas_config::UpstreamOAuth2AttributeRequirement>,
+ 
+     // Unsupported, we want to shout about it
+     #[serde(default = "default_true")]
+@@ -212,10 +212,6 @@ impl OidcProvider {
+             warn!("The `client_secret_jwt_key` option is not supported, ignoring.");
+         }
+ 
+-        if self.attribute_requirements.is_some() {
+-            warn!("The `attribute_requirements` option is not supported, ignoring.");
+-        }
+-
+         if self.id_token_signing_alg_values_supported.is_some() {
+             warn!("The `id_token_signing_alg_values_supported` option is not supported, ignoring.");
+         }
+@@ -346,11 +342,44 @@ impl OidcProvider {
+             jwks_uri: self.jwks_uri,
+             response_mode,
+             claims_imports,
+-            attribute_requirements: Vec::new(),
++            attribute_requirements: self.attribute_requirements,
+             additional_authorization_parameters,
+             forward_login_hint: self.forward_login_hint,
+             on_backchannel_logout,
+             registration_token_required: false,
+         })
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use rand::SeedableRng as _;
++    use serde_json::json;
++
++    use super::OidcProvider;
++
++    #[test]
++    fn migrate_attribute_requirements() {
++        let requirements = json!([
++            {"attribute": "groups", "value": "matrix-users"},
++            {"attribute": "department", "one_of": ["engineering", "support"]},
++            {"attribute": "picture"},
++            {"attribute": "role", "value": "owner", "one_of": ["admin"]},
++        ]);
++        for configured in [None, Some(json!([])), Some(requirements)] {
++            let mut input = json!({"issuer": "https://idp.example/", "client_id": "mas"});
++            if let Some(requirements) = &configured {
++                input["attribute_requirements"] = requirements.clone();
++            }
++            let provider: OidcProvider = serde_json::from_value(input).unwrap();
++            let mut rng = rand_chacha::ChaChaRng::seed_from_u64(42);
++            let config = provider
++                .into_mas_config(&mut rng, chrono::DateTime::UNIX_EPOCH)
++                .unwrap();
++            assert_eq!(
++                serde_json::to_value(&config.attribute_requirements).unwrap(),
++                configured.unwrap_or(json!([]))
++            );
++        }
++    }
++}
+diff --git a/docs/setup/migration.md b/docs/setup/migration.md
+index 6a906039b596..45d776c897e0 100644
+--- a/docs/setup/migration.md
++++ b/docs/setup/migration.md
+@@ -86,6 +86,10 @@ If you are using one of these, you will need to use an adapter such as Dex at th
+ 
+ Each upstream provider that was used by at least one user in Synapse will need to be configured in MAS.
+ 
++Synapse's OIDC `attribute_requirements` can be copied unchanged into the MAS upstream provider configuration.
++The configuration migration command preserves these requirements, including `value`, `one_of`, and presence-only checks.
++MAS checks UserInfo when `fetch_userinfo` is enabled and verified ID-token claims otherwise.
++
+ Set the `synapse_idp_id` attribute on the provider to:
+ 
+ - `"oidc"` if you used an OIDC provider in Synapse's legacy `oidc_config` configuration section.
