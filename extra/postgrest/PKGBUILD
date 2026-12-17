@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=10.1.1
-pkgrel=3
+pkgver=10.1.2
+pkgrel=2
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -11,7 +11,7 @@ arch=('x86_64')
 depends=('ghc-libs' 'haskell-http' 'haskell-ranged-sets' 'haskell-aeson' 'haskell-auto-update'
          'haskell-base64-bytestring' 'haskell-case-insensitive' 'haskell-cassava'
          'haskell-configurator-pg' 'haskell-contravariant-extras' 'haskell-cookie' 'haskell-either'
-         'haskell-gitrev' 'haskell-hasql' 'haskell-hasql-dynamic-statements'
+         'haskell-fuzzyset' 'haskell-gitrev' 'haskell-hasql' 'haskell-hasql-dynamic-statements'
          'haskell-hasql-notifications' 'haskell-hasql-pool' 'haskell-hasql-transaction'
          'haskell-heredoc' 'haskell-http-types' 'haskell-insert-ordered-containers'
          'haskell-interpolatedstring-perl6' 'haskell-jose' 'haskell-lens' 'haskell-lens-aeson'
@@ -25,13 +25,18 @@ makedepends=('ghc' 'git' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doct
 checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'python-pytest'
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
 source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver")
-sha512sums=('4fc4765797dd074ebffc0e6fa458ac10c711cc6d3f36ae0b4478d1467c89bfbe0a3dd21b02ee7594a815e5b123f029e28d83fec3deb5c382c5c6cfbe4da60fb4')
+sha512sums=('072b6a5ffbc7604193e6cec798eecb648034609e99be0113c410da66bcd2f0aac9d545f17ddf59612b044ea06ae05b023f6729b119a007c60505f57610e40597')
 
 prepare() {
     cd $pkgname
     uusi -u Ranged-sets -u aeson -u auto-update -u cookie -u hasql-pool -u hasql-transaction -u hspec -u hspec-wai -u hspec-wai-json -u HTTP -u jose -u lens -u lens-aeson -u network -u optparse-applicative -u swagger2 -u warp
     # GHC 9.4+
     uusi -u base -u mtl -u text -u time
+    # fuzzyset 0.3: https://github.com/PostgREST/postgrest/commit/6682baebd21253ebb851d8c58548982736bc0714
+    sed -Ei 's/Data\.FuzzySet/Data.FuzzySet.Simple/
+             s/Fuzzy\.getOne (\w+) (.*)/snd <$> Fuzzy.findOne \2 \1/
+             s/Fuzzy\.get (\w+) (\w+)/Fuzzy.find \2 \1/
+             s/<\$> snd <\$> Fuzzy/. snd <$> Fuzzy/' src/PostgREST/Error.hs
     # hasql-pool 0.10 requires explicit acquisition, lifetime and idle-time values.
     # https://github.com/PostgREST/postgrest/commit/f9f0f79fa914ac00c11fbf7f4c558e14821e67e2
     sed -i \
