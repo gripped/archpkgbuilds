@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 04d4c01..0359da4 100644
+index 98b263f5..567b1897 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -44,6 +44,8 @@ set(MERGE_SCRIPT ${PROJECT_SOURCE_DIR}/scripts/gen_profiles_file.py)
@@ -11,7 +11,7 @@ index 04d4c01..0359da4 100644
  # We need Python 3.10 or better to use pyinstaller 6.
  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
  
-@@ -79,7 +81,7 @@ add_custom_target(python_venv DEPENDS "${VENV_STAMP}")
+@@ -99,7 +101,7 @@ endif()
  find_package(VulkanHeaders REQUIRED CONFIG QUIET)
  find_package(VulkanUtilityLibraries REQUIRED CONFIG QUIET)
  find_package(valijson REQUIRED CONFIG)
@@ -19,13 +19,19 @@ index 04d4c01..0359da4 100644
 +pkg_check_modules(jsoncpp REQUIRED jsoncpp)
  
  # Write baked_version.py immediately after VulkanHeaders is found, BEFORE file(GLOB) is executed
- file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/scripts/source/baked_version.py" "BAKED_VERSION = \"${VulkanHeaders_VERSION}\"\n")
-
+ # file(CONFIGURE) only rewrites the file when its content changes, so reconfiguring doesn't trigger a PyInstaller rebuild
+@@ -259,4 +261,4 @@ add_custom_target(VpDocumentation SOURCES
+     "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md"
+     "${CMAKE_CURRENT_SOURCE_DIR}/doc/Vulkan-Profiles-Tools-Whitepaper.md"
+ )
+-set_target_properties(VpDocumentation PROPERTIES FOLDER "Documentation")
+\ No newline at end of file
++set_target_properties(VpDocumentation PROPERTIES FOLDER "Documentation")
 diff --git a/layer/CMakeLists.txt b/layer/CMakeLists.txt
-index 561feb6..f77d0a3 100644
+index 472744c2..ddac00b4 100644
 --- a/layer/CMakeLists.txt
 +++ b/layer/CMakeLists.txt
-@@ -144,7 +144,7 @@ target_link_libraries(ProfilesLayer PRIVATE
+@@ -175,7 +175,7 @@ target_link_libraries(ProfilesLayer PRIVATE
      Vulkan::LayerSettings
      Vulkan::Headers
      Vulkan::UtilityHeaders
@@ -34,11 +40,18 @@ index 561feb6..f77d0a3 100644
      valijson
  )
  
+@@ -268,4 +268,4 @@ if (MSVC)
+     install(FILES $<TARGET_PDB_FILE:ProfilesLayer> DESTINATION "${LAYER_INSTALL_DIR}")
+ endif()
+ 
+-install(TARGETS ProfilesLayer DESTINATION "${LAYER_INSTALL_DIR}")
+\ No newline at end of file
++install(TARGETS ProfilesLayer DESTINATION "${LAYER_INSTALL_DIR}")
 diff --git a/profiles/test/CMakeLists.txt b/profiles/test/CMakeLists.txt
-index 45c9476..1d34d83 100644
+index 465204a3..81dae63a 100644
 --- a/profiles/test/CMakeLists.txt
 +++ b/profiles/test/CMakeLists.txt
-@@ -36,7 +36,7 @@ target_compile_definitions(${TEST_NAME} PRIVATE
+@@ -42,7 +42,7 @@ target_compile_definitions(${TEST_NAME} PRIVATE
      PROFILES_SCHEMA_FILENAME="${CMAKE_SOURCE_DIR}/schema/${PROFILES_SCHEMA_FILENAME}" 
      JSON_TEST_FILES_PATH="${CMAKE_SOURCE_DIR}/profiles/test/data/"
      PROFILE_FILES_PATH="${CMAKE_SOURCE_DIR}/profiles/")
