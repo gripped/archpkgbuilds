@@ -1,0 +1,392 @@
+--- src/sdk/scripting/bindings/sc_wxtypes.cpp
++++ src/sdk/scripting/bindings/sc_wxtypes.cpp
+@@ -605,6 +605,46 @@
+     return 1;
+ }
+ 
++SQInteger wxColour_Blue(HSQUIRRELVM v)
++{
++    ExtractParams1<const wxColour*> extractor(v);
++    if (!extractor.Process("wxColour_Blue"))
++        return extractor.ErrorMessage();
++
++    sq_pushinteger(v, extractor.p0->Blue());
++    return 1;
++}
++
++SQInteger wxColour_Green(HSQUIRRELVM v)
++{
++    ExtractParams1<const wxColour*> extractor(v);
++    if (!extractor.Process("wxColour_Green"))
++        return extractor.ErrorMessage();
++
++    sq_pushinteger(v, extractor.p0->Green());
++    return 1;
++}
++
++SQInteger wxColour_Red(HSQUIRRELVM v)
++{
++    ExtractParams1<const wxColour*> extractor(v);
++    if (!extractor.Process("wxColour_Red"))
++        return extractor.ErrorMessage();
++
++    sq_pushinteger(v, extractor.p0->Red());
++    return 1;
++}
++
++SQInteger wxColour_Alpha(HSQUIRRELVM v)
++{
++    ExtractParams1<const wxColour*> extractor(v);
++    if (!extractor.Process("wxColour_Alpha"))
++        return extractor.ErrorMessage();
++
++    sq_pushinteger(v, extractor.p0->Alpha());
++    return 1;
++}
++
+ SQInteger wxPoint_get(HSQUIRRELVM v)
+ {
+     ExtractParams2<const wxPoint*, const SQChar*> extractor(v);
+@@ -1076,12 +1116,12 @@
+         BindDefaultClone<wxColour>(v);
+ 
+         BindMethod(v, _SC("_tostring"), wxColour_ToString, _SC("wxColour::_tostring"));
+-        BindMethod(v, _SC("Blue"), NoParamGetterInt<wxColour::ChannelType, wxColour, &wxColour::Blue>, _SC("wxColour::Blue"));
+-        BindMethod(v, _SC("Green"), NoParamGetterInt<wxColour::ChannelType, wxColour, &wxColour::Green>, _SC("wxColour::Green"));
+-        BindMethod(v, _SC("Red"), NoParamGetterInt<wxColour::ChannelType, wxColour, &wxColour::Red>, _SC("wxColour::Red"));
+-        BindMethod(v, _SC("Alpha"), NoParamGetterInt<wxColour::ChannelType, wxColour, &wxColour::Alpha>, _SC("wxColour::Alpha"));
+-        BindMethod(v, _SC("IsOk"), wxColour_IsOk, _SC("wxColour::IsOk"));
+-        BindMethod(v, _SC("Set"), wxColour_Set, _SC("wxColour::Set"));
++        BindMethod(v, _SC("Blue"),      wxColour_Blue,     _SC("wxColour::Blue"));
++        BindMethod(v, _SC("Green"),     wxColour_Green,    _SC("wxColour::Green"));
++        BindMethod(v, _SC("Red"),       wxColour_Red,      _SC("wxColour::Red"));
++        BindMethod(v, _SC("Alpha"),     wxColour_Alpha,    _SC("wxColour::Alpha"));
++        BindMethod(v, _SC("IsOk"),      wxColour_IsOk,     _SC("wxColour::IsOk"));
++        BindMethod(v, _SC("Set"),       wxColour_Set,      _SC("wxColour::Set"));
+ 
+         sq_newslot(v, classDecl, SQFalse); // Put the class in the root table. This must be last!
+     }
+--- src/plugins/contrib/wxContribItems/wxchart/src/chartctrl.cpp
++++ src/plugins/contrib/wxContribItems/wxchart/src/chartctrl.cpp
+@@ -844,8 +844,10 @@
+ {
+     //    if (event.GetEventType() != wxEVT_SCROLLWIN_THUMBTRACK)
+     {
+-        wxScrolledWindow::HandleOnScroll( event );
+-        RedrawXAxis();
++        // Calling the event handler directly is forbidden in wxWidgets, and the method was declared private in wx3.3.3
++        // wxScrolledWindow::HandleOnScroll( event );
++        CallAfter(&wxChartCtrl::RedrawXAxis);
++        event.Skip();
+     }
+ 
+ }
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp	(revisión: 13678)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp	(revisión: 13679)
+@@ -205,7 +205,11 @@
+         else
+             cpv.Init( type, *wxWHITE );
+ 
++#if wxCHECK_VERSION(3, 3, 1)
++        m_flags |= static_cast <wxPGFlags> (wxPG_PROP_STATIC_CHOICES); // Colour selection cannot be changed.
++#else
+         m_flags |= wxPG_PROP_STATIC_CHOICES; // Colour selection cannot be changed.
++#endif
+         m_value << cpv;
+         OnSetValue();
+     }
+@@ -583,7 +587,11 @@
+             int index = paintdata.m_choiceItem;
+             value = wxsColourValues[index];
+         }
++#if wxCHECK_VERSION(3, 3, 1)
++        else if ( !(m_flags & static_cast <wxPGFlags> (wxPG_PROP_UNSPECIFIED)) )
++#else
+         else if ( !(m_flags & (wxPGPropertyFlags)wxPG_PROP_UNSPECIFIED) )
++#endif
+         {
+             value = GetVal().m_type;
+         }
+Index: src/plugins/contrib/wxSmith/wxwidgets/defitems/wxstoolbareditor.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/defitems/wxstoolbareditor.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/defitems/wxstoolbareditor.cpp	(revisión: 13689)
+@@ -182,7 +182,8 @@
+                 case wxsToolBarItem::Check:
+                     New->m_Type = Item->m_Type;
+                     break;
+-                case wxsToolBarItem::Normal: // fall-though
++                case wxsToolBarItem::Control: // fall-though
++                case wxsToolBarItem::Normal:  // fall-though
+                 default:
+                     New->m_Type = wxsToolBarItem::Normal;
+             }
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxscolourproperty.cpp	(revisión: 13689)
+@@ -205,8 +205,8 @@
+         else
+             cpv.Init( type, *wxWHITE );
+ 
+-#if wxCHECK_VERSION(3, 3, 1)
+-        m_flags |= static_cast <wxPGFlags> (wxPG_PROP_STATIC_CHOICES); // Colour selection cannot be changed.
++#if wxCHECK_VERSION(3, 3, 0)
++        m_flags |= wxPGFlags::Reserved_1; // Colour selection cannot be changed.
+ #else
+         m_flags |= wxPG_PROP_STATIC_CHOICES; // Colour selection cannot be changed.
+ #endif
+@@ -415,18 +415,27 @@
+     {
+         if ( index == wxNOT_FOUND )
+         {
+-            if ( (argFlags & wxPG_FULL_VALUE) ||
+-                 GetAttributeAsLong(wxPG_COLOUR_HAS_ALPHA, 0) )
++#if wxCHECK_VERSION(3, 3, 0)
++            wxPGPropValFormatFlags pgFlags          = static_cast<wxPGPropValFormatFlags>(argFlags);
++            wxPGPropValFormatFlags pgFlagsFullValue = pgFlags & wxPGPropValFormatFlags::FullValue;
++            if ( (wxPGPropValFormatFlags::FullValue == pgFlagsFullValue) || (0!=GetAttributeAsLong(wxPG_COLOUR_HAS_ALPHA, 0)) )
++#else
++            if ( (argFlags & wxPG_FULL_VALUE) || GetAttributeAsLong(wxPG_COLOUR_HAS_ALPHA, 0) )
++#endif
++            {
+                 return wxString::Format(wxS("(%i,%i,%i,%i)"),
+                                         (int)col.Red(),
+                                         (int)col.Green(),
+                                         (int)col.Blue(),
+                                         (int)col.Alpha());
++            }
+             else
++            {
+                 return wxString::Format(wxT("(%i,%i,%i)"),
+                                         (int)col.Red(),
+                                         (int)col.Green(),
+                                         (int)col.Blue());
++            }
+         }
+         else
+             return m_choices.GetLabel(index);
+@@ -439,7 +448,13 @@
+ 
+         int index;
+ 
++#if wxCHECK_VERSION(3, 3, 0)
++        wxPGPropValFormatFlags pgFlags               = static_cast<wxPGPropValFormatFlags>(argFlags);
++        wxPGPropValFormatFlags pgFlagsValueIsCurrent = pgFlags & wxPGPropValFormatFlags::ValueIsCurrent;
++        if ( wxPGPropValFormatFlags::ValueIsCurrent == pgFlagsValueIsCurrent )
++#else
+         if ( argFlags & wxPG_VALUE_IS_CURRENT )
++#endif
+         {
+             // GetIndex() only works reliably if wxPG_VALUE_IS_CURRENT flag is set,
+             // but we should use it whenever possible.
+@@ -658,7 +673,12 @@
+         if ( colourRGB.length() == 0 && m_choices.GetCount() &&
+              colourName == m_choices.GetLabel(GetCustomColourIndex()) )
+         {
+-            if ( !(argFlags & wxPG_EDITABLE_VALUE ) )
++#if wxCHECK_VERSION(3, 3, 0)
++            wxPGPropValFormatFlags pgFlags = static_cast<wxPGPropValFormatFlags>(argFlags);
++            if ( !( pgFlags & wxPGPropValFormatFlags::EditableValue ) )
++#else
++            if ( !( argFlags & wxPG_EDITABLE_VALUE ) )
++#endif
+             {
+                 // This really should not occur...
+                 // wxASSERT(false);
+@@ -676,7 +696,12 @@
+             if ( colourName.length() )
+             {
+                 // Try predefined colour first
++#if wxCHECK_VERSION(3, 3, 0)
++                wxPGPropValFormatFlags pgFlags = static_cast<wxPGPropValFormatFlags>(argFlags);
++                bool res = wxEnumProperty::StringToValue(value, colourName, pgFlags);
++#else
+                 bool res = wxEnumProperty::StringToValue(value, colourName, argFlags);
++#endif
+                 if ( res && GetIndex() >= 0 )
+                 {
+                     val.m_type = GetIndex();
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxssizerflagsproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxssizerflagsproperty.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxssizerflagsproperty.cpp	(revisión: 13689)
+@@ -93,6 +93,15 @@
+     PGRegister(Object,Grid,ID6,SHAPEDIND);
+     PGRegister(Object,Grid,ID7,FIXEDIND);
+ 
++#if wxCHECK_VERSION(3, 3, 0)
++    Grid->SetPropertyAttribute(ID1,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID2,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID3,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID4,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID5,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID6,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(ID7,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+     Grid->SetPropertyAttribute(ID1,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+     Grid->SetPropertyAttribute(ID2,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+     Grid->SetPropertyAttribute(ID3,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+@@ -100,6 +109,7 @@
+     Grid->SetPropertyAttribute(ID5,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+     Grid->SetPropertyAttribute(ID6,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+     Grid->SetPropertyAttribute(ID7,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+ }
+ 
+ bool wxsSizerFlagsProperty::PGRead(wxsPropertyContainer* Object,wxPropertyGridManager* Grid,wxPGId Id,long Index)
+Index: src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstatusbar.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstatusbar.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstatusbar.cpp	(revisión: 13689)
+@@ -34,12 +34,12 @@
+         WXS_ST_DEFAULTS()
+     WXS_ST_END()
+ 
+-    const wxChar* FieldStyles[] = { _T("wxSB_NORMAL"), _T("wxSB_FLAT"), _T("wxSB_RAISED"), 0 };
++    const wxChar* FieldStyles[] = { _T("wxSB_NORMAL"), _T("wxSB_FLAT"), _T("wxSB_RAISED"), nullptr };
+     const long FieldStylesVal[] = { wxSB_NORMAL, wxSB_FLAT, wxSB_RAISED };
+ }
+ 
+ wxsStatusBar::wxsStatusBar(wxsItemResData* Data):
+-    wxsTool(Data,&Reg.Info,0,wxsStatusBarStyles,flVariable|flId|flSubclass|flExtraCode),
++    wxsTool(Data,&Reg.Info,nullptr,wxsStatusBarStyles,flVariable|flId|flSubclass|flExtraCode),
+     m_Fields(1)
+ {
+     UpdateArraysSize(m_Fields);
+@@ -148,10 +148,18 @@
+     for ( int i=0; i<m_Fields; i++ )
+     {
+         wxPGId ParentProp = Grid->Append(new wxParentProperty(wxString::Format(_("Field %d"),i+1),wxPG_LABEL));
++#if wxCHECK_VERSION(3, 3, 0)
++        ParentProp->ChangeFlag(wxPGFlags::ReadOnly, true);
++#else
+         ParentProp->ChangeFlag(wxPG_PROP_READONLY, true);
++#endif
+         m_WidthsIds[i] = Grid->AppendIn(ParentProp,new wxIntProperty(_("Width"),wxPG_LABEL,m_Widths[i]));
+         m_VarWidthIds[i] = Grid->AppendIn(ParentProp,new wxBoolProperty(_T("Variable width"),wxPG_LABEL,m_VarWidth[i]));
++#if wxCHECK_VERSION(3, 3, 0)
++        Grid->SetPropertyAttribute(m_VarWidthIds[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+         Grid->SetPropertyAttribute(m_VarWidthIds[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+         m_StylesIds[i] = Grid->AppendIn(ParentProp,new wxEnumProperty(_("Style"),wxPG_LABEL,FieldStyles,FieldStylesVal,m_Styles[i]));
+         m_ParentIds[i] = ParentProp;
+     }
+@@ -187,10 +195,18 @@
+             for ( int i = m_Fields; i<NewFields; i++ )
+             {
+                 wxPGId ParentProp = Grid->Append(new wxParentProperty(wxString::Format(_("Field %d"),i+1),wxPG_LABEL));
++#if wxCHECK_VERSION(3, 3, 0)
++                ParentProp->ChangeFlag(wxPGFlags::ReadOnly, true);
++#else
+                 ParentProp->ChangeFlag(wxPG_PROP_READONLY, true);
++#endif
+                 m_WidthsIds[i] = Grid->AppendIn(ParentProp,new wxIntProperty(_("Width"),wxPG_LABEL,m_Widths[i]));
+                 m_VarWidthIds[i] = Grid->AppendIn(ParentProp,new wxBoolProperty(_T("Variable width"),wxPG_LABEL,m_VarWidth[i]));
++#if wxCHECK_VERSION(3, 3, 0)
++                Grid->SetPropertyAttribute(m_VarWidthIds[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+                 Grid->SetPropertyAttribute(m_VarWidthIds[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+                 m_StylesIds[i] = Grid->AppendIn(ParentProp,new wxEnumProperty(_("Style"),wxPG_LABEL,FieldStyles,FieldStylesVal,m_Styles[i]));
+                 m_ParentIds[i] = ParentProp;
+             }
+Index: src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstddialogbuttonsizer.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstddialogbuttonsizer.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/defitems/wxsstddialogbuttonsizer.cpp	(revisión: 13689)
+@@ -267,7 +267,11 @@
+     for ( int i=0; i<NumButtons; i++ )
+     {
+         m_UseId[i] = Grid->Append(new wxBoolProperty(IdNames[i],wxPG_LABEL,m_Use[i]));
++#if wxCHECK_VERSION(3, 3, 0)
++        Grid->SetPropertyAttribute(m_UseId[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+         Grid->SetPropertyAttribute(m_UseId[i],wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+         m_LabelId[i] = Grid->Append(new wxStringProperty(IdLabels[i],wxPG_LABEL,m_Label[i]));
+     }
+     wxsItem::OnAddExtraProperties(Grid);
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxsdimensionproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxsdimensionproperty.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxsdimensionproperty.cpp	(revisión: 13689)
+@@ -80,7 +80,11 @@
+     wxPGId DUId;
+     PGRegister(Object,Grid,Grid->AppendIn(Parent,new wxIntProperty(GetPGName(),wxPG_LABEL,VALUE)),DIM_VALUE);
+     PGRegister(Object,Grid,DUId = Grid->AppendIn(Parent,new wxBoolProperty(PGDUName,wxPG_LABEL,UNITS)),DIM_UNITS);
++#if wxCHECK_VERSION(3, 3, 0)
++    Grid->SetPropertyAttribute(DUId,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+     Grid->SetPropertyAttribute(DUId,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+ }
+ 
+ bool wxsDimensionProperty::PGRead(wxsPropertyContainer* Object,wxPropertyGridManager* Grid,wxPGId Id,long Index)
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxspositionsizeproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxspositionsizeproperty.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxspositionsizeproperty.cpp	(revisión: 13689)
+@@ -112,8 +112,13 @@
+     wxPGId YId = Grid->AppendIn(Parent,new wxIntProperty(PGYName,wxPG_LABEL,YVALUE));
+     wxPGId DUId = Grid->AppendIn(Parent,new wxBoolProperty(PGDUName,wxPG_LABEL,DUVALUE));
+ 
++#if wxCHECK_VERSION(3, 3, 0)
++    Grid->SetPropertyAttribute(DefId,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++    Grid->SetPropertyAttribute(DUId,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+     Grid->SetPropertyAttribute(DefId,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
+     Grid->SetPropertyAttribute(DUId,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+ 
+     PGRegister(Object,Grid,DefId,DEFIND);
+     PGRegister(Object,Grid,XId,XIND);
+Index: src/plugins/contrib/wxSmith/wxwidgets/properties/wxsstyleproperty.cpp
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/properties/wxsstyleproperty.cpp	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/properties/wxsstyleproperty.cpp	(revisión: 13689)
+@@ -69,7 +69,11 @@
+         if ( StyleConsts.GetCount() )
+         {
+             wxPGId ID = Grid->AppendIn(Parent,new wxFlagsProperty(GetPGName(),wxPG_LABEL,StyleConsts,STYLEBITS));
++#if wxCHECK_VERSION(3, 3, 0)
++            Grid->SetPropertyAttribute(ID,wxPG_BOOL_USE_CHECKBOX,1L,wxPGPropertyValuesFlags::Recurse);
++#else
+             Grid->SetPropertyAttribute(ID,wxPG_BOOL_USE_CHECKBOX,1L,wxPG_RECURSE);
++#endif
+             PGRegister(Object,Grid,ID);
+         }
+     }
+Index: src/plugins/contrib/wxSmith/wxwidgets/wxswidget.h
+===================================================================
+--- src/plugins/contrib/wxSmith/wxwidgets/wxswidget.h	(revisión: 13688)
++++ src/plugins/contrib/wxSmith/wxwidgets/wxswidget.h	(revisión: 13689)
+@@ -76,7 +76,7 @@
+          * there will be Variable name and identifier and at the end, all
+          * required base properties.
+          */
+-        virtual void OnEnumWidgetProperties(long Flags) = 0;
++        virtual void OnEnumWidgetProperties(long _Flags) = 0;
+ 
+         /** \brief Function which adds new items to QPP
+          *
+@@ -95,7 +95,7 @@
+          * Function enumerating item properties. The implementation
+          * does call EnumContainerProperties() and adds all default properties.
+          */
+-        virtual void OnEnumItemProperties(long Flags);
++        virtual void OnEnumItemProperties(long _Flags);
+ 
+         /** \brief Function Adding QPPChild panels for base properties of this
+          *         container.
+@@ -104,7 +104,6 @@
+          * QPPChild panels.
+          */
+         virtual void OnAddItemQPP(wxsAdvQPP* QPP);
+-
+ };
+ 
+ #endif
