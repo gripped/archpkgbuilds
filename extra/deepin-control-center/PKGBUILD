@@ -3,7 +3,7 @@
 # Contributor: Xu Fasheng <fasheng.xu[AT]gmail.com>
 
 pkgname=deepin-control-center
-pkgver=6.2.2
+pkgver=6.3.0
 pkgrel=1
 pkgdesc='Control panel of Deepin Desktop Environment'
 arch=('x86_64')
@@ -23,19 +23,20 @@ conflicts=('dde-control-center' 'dde-dock-applets')
 replaces=('dde-control-center' 'dde-dock-applets')
 groups=('deepin')
 source=("git+https://github.com/linuxdeepin/dde-control-center.git#tag=$pkgver")
-sha512sums=('9a9aa5749fe6c1347f44901434ddf641b2bb789b7c7d7680352bd5434eff269c971535364b93e464b977f33a8b93a347508059a6faa486bb3aaf4c0dab70e7eb')
+sha512sums=('92d7803ca9d482c30534a234807a65472b4173b471c8edf0b8bdca9c678279fa7107a7f11ae68f0e63fe57ae66e1fdbb27129f966f2c36cd2439d68afe39a2a4')
 
 prepare() {
   mkdir -p build
 
   cd dde-control-center
 
-  # Keep the wrapper aligned with Arch's /usr/lib executable directory.
+  # The wrappers and journal filter need the installed executable paths.
   sed -i 's|/usr/libexec/deepin/dde-control-center|/usr/lib/deepin/dde-control-center|' \
-    misc/dde-control-center-loader-wrapper
+    misc/dde-control-center{,-settings}-loader-wrapper \
+    misc/deepin-log-config/org.deepin.dde.control-center.json
 
-  # The direct-launch fallback stays in the foreground; wait for its D-Bus name.
-  sed -i 's/^Type=forking$/Type=dbus/' misc/systemd/dde-control-center.service.in
+  # Both services stay in the foreground on direct launch, so wait for their D-Bus names.
+  sed -i 's/^Type=forking$/Type=dbus/' misc/systemd/dde-control-center{,-settings}.service.in
 }
 
 build() {
