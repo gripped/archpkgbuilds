@@ -9,8 +9,8 @@
 # Contributor: loqs <bugs-archlinux@entropy-collector.net>
 
 pkgname=gitlab
-pkgver=19.6.3
-pkgrel=2
+pkgver=19.7.0
+pkgrel=1
 pkgdesc='Project management and code hosting application'
 arch=(x86_64)
 url='https://gitlab.com/gitlab-org/gitlab-foss'
@@ -31,6 +31,7 @@ depends=(git
          valkey
          yajl libyajl.so)
 makedepends=(cargo
+             corepack
              clang
              cmake
              go
@@ -38,8 +39,7 @@ makedepends=(cargo
              nodejs
              postgresql
              # ruby-rake
-             rust
-             yarn)
+             rust)
 optdepends=('postgresql: database backend'
             'python-docutils: reStructuredText markup language support'
             'smtp-server: mail server in order to receive mail notifications')
@@ -67,8 +67,8 @@ provides=(gitlab-workhorse) # FS78036
 conflicts=(gitlab-workhorse)
 replaces=(gitlab-workhorse)
 install=gitlab.install
-sha256sums=('8503734f904131009603b3cd4ce996556535e2a3883ce57b224002f932523dda'
-            '9e2c7db78240fed6fe58a0083c28b98da22d38a7c3bcfba1028c91374b040db3'
+sha256sums=('2af4f1bef3ee575b58d6553c5de96977bbf77a42d88b69b151f1c473859d1641'
+            'aa37314017e2530b35a5be481f31c3a45854044e7c5177e76cd37440a1bb1b2e'
             '8cc4d933743906b4213b8ea8d8c5a62535e27e4073f73581a5dad40078dde000'
             '37b6fed60f169441ed1578324a91f65bed96dd086c09e73bdb15a8ccecd5d219'
             '1875d202ccf6133819bf2b7130ca9d887122fdbdc72975466821f5a49858cb4d'
@@ -113,10 +113,20 @@ prepare() {
 	# Gemfile.lock contains pinned BUNDLED WITH and we are sometimes using a newer ruby-bundler
 	# https://gitlab.archlinux.org/archlinux/packaging/packages/gitlab/-/issues/6
 	sed -i '/BUNDLED WITH/,+1d' Gemfile.lock
+
+	export COREPACK_HOME="$srcdir/corepack"
+	export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+	export PATH="$srcdir/bin:$PATH"
+	mkdir -p "$srcdir/bin"
+	corepack enable --install-directory "$srcdir/bin" yarn
 }
 
 build() {
 	cd gitlab-foss
+	export COREPACK_HOME="$srcdir/corepack"
+	export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+	export PATH="$srcdir/bin:$PATH"
+	export SKIP_YARN_INSTALL=true
 
 	# https://github.com/nodejs/node/issues/48444
 	export UV_USE_IO_URING=0
@@ -152,17 +162,22 @@ build() {
 	export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
 	make -C workhorse
 
-	yarn install --production --pure-lockfile
+	yarn install --immutable 
 
 	# pre-compile the infection scanner data file, required by `rake gitlab:assets:compile` and not properly run as a dependency
-	yarn run infection-scanner
+	# yarn run infection-scanner
 
 	# Gitlab Query Language gem uses require_relative for the .so which conflicts with "deployment true": https://gitlab.com/gitlab-org/glql/-/issues/82
 	local gql_ext=$(bundle exec ruby -e 'puts Gem::Specification.find_by_name("gitlab_query_language").extension_dir')/gitlab_query_language/gitlab_query_language.so
 	local gql_lib=$(bundle exec ruby -e 'puts Gem::Specification.find_by_name("gitlab_query_language").full_gem_path')/lib/gitlab_query_language/gitlab_query_language.so
 	ln -srv $gql_ext $gql_lib
 
-	bundle exec rake gitlab:assets:compile RAILS_ENV=production NODE_ENV=production USE_DB=false SKIP_STORAGE_VALIDATION=true NODE_OPTIONS="--max_old_space_size=8192"
+	bundle exec rake gitlab:assets:compile \
+		RAILS_ENV=production \
+		NODE_ENV=production \
+		USE_DB=false \
+		SKIP_STORAGE_VALIDATION=true \
+		NODE_OPTIONS="--max_old_space_size=8192"
 }
 
 package() {
