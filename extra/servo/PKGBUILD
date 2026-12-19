@@ -2,7 +2,7 @@
 
 pkgname=servo
 pkgver=0.9.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Parallel Browser Project: web browser written in Rust'
 arch=(x86_64 i686)
 url=https://github.com/servo/servo
@@ -10,8 +10,10 @@ license=(MPL-2.0)
 depends=(bzip2
          fontconfig
          freetype2
+         glibc
          glu
          gst-plugins-bad
+         hicolor-icon-theme
          jemalloc
          libgl
          libxcursor
@@ -28,7 +30,6 @@ makedepends=(clang
              cmake
              curl
              git
-             glibc
              gperf
              llvm
              python
@@ -58,20 +59,27 @@ _srcenv() {
 
 prepare() {
 	_srcenv
+	sed -i '/^Exec=/c\Exec=servoshell %u' "resources/org.servo.Servo.desktop"
 	cargo fetch --locked --target host-tuple
+	uv sync
 }
 
 build() {
 	_srcenv
-	./mach build --release
+	./mach build --release --frozen
 }
 
 package() {
 	cd "$pkgname"
 
 	install -Dm0755 -t "$pkgdir/usr/lib/$pkgname/" "target/release/servoshell"
-	install -d "$pkgdir/usr/lib/$pkgname/resources/"
-	cp -r resources/* "$pkgdir/usr/lib/$pkgname/resources"
+	cp -a resources "$pkgdir/usr/lib/$pkgname/"
+
+	cd resources
+	install -Dm0644 -t "$pkgdir/usr/share/applications/" "org.servo.Servo.desktop"
+	install -Dm0644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/" "${pkgname}.svg"
+	install -Dm0644 "${pkgname}_64.png" "$pkgdir/usr/share/icons/hicolor/64x64/apps/${pkgname}.png"
+	install -Dm0644 "${pkgname}_1024.png" "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/${pkgname}.png"
 
 	# setup executable symlink
 	install -d "${pkgdir}/usr/bin/"
