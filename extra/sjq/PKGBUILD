@@ -1,0 +1,41 @@
+# Maintainer: Bert Peters <bertptrs@archlinux.org>
+pkgname=sjq
+pkgver=0.4.1
+pkgrel=1
+pkgdesc="A fast, jq-compatible command-line JSON processor built on simdjson."
+arch=(x86_64)
+url="https://simdjson.github.io/sjq/"
+license=('Apache-2.0 OR MIT')
+depends=(glibc libgcc simdjson)
+makedepends=(cmake)
+checkdepends=(python)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/simdjson/sjq/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('a8399651b1fe784f9509fdb7ea5c4c6b4c52d4f817117d2d46d5e941365ec8fa')
+
+build() {
+	cd "$pkgname-$pkgver"
+
+  # Version check is broken, patch it out since we are new enough
+  sed -i 's/find_package(simdjson\(.*\)REQUIRED/find_package(simdjson REQUIRED/' CMakeLists.txt
+
+  local _cmake_options=(
+    -B build
+    -D SJQ_SYSTEM_SIMDJSON=On
+    -D CMAKE_BUILD_TYPE=None
+    -D CMAKE_INSTALL_PREFIX=/usr
+  )
+
+  cmake "${_cmake_options[@]}"
+  cmake --build build
+}
+
+check() {
+	cd "$pkgname-$pkgver"
+  ctest --test-dir build
+}
+
+package() {
+	cd "$pkgname-$pkgver"
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 -t "$pkgdir"/usr/share/licenses/$pkgname/ LICENSE-MIT
+}
