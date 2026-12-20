@@ -5,24 +5,26 @@
 
 pkgbase=cockpit
 pkgname=(cockpit cockpit-packagekit cockpit-storaged)
-pkgver=374
+pkgver=375
 pkgrel=1
 pkgdesc='A systemd web based user interface for Linux servers'
 arch=('x86_64')
 url='https://cockpit-project.org/'
 license=('LGPL-2.1-or-later')
-makedepends=(krb5 libssh json-glib glib-networking glib2-devel systemd asciidoc
-             git intltool gtk-doc gobject-introspection networkmanager xmlto npm pcp
-             python-installer python-wheel python-build python-pip)
+makedepends=(krb5 json-glib glib-networking glib2-devel systemd asciidoctor
+             intltool gtk-doc gobject-introspection networkmanager pcp
+             python-installer python-wheel python-build python-pip
+             nodejs esbuild)
 source=("https://github.com/cockpit-project/cockpit/releases/download/$pkgver/cockpit-$pkgver.tar.xz"
+        "https://github.com/cockpit-project/cockpit/releases/download/$pkgver/cockpit-node-$pkgver.tar.xz"
         "cockpit.pam")
-sha256sums=('1a3cfd15fa3faeebeaa70eb60ace47a16161ee3325d0a7d99134ba8320b1c8fc'
+sha256sums=('54dd59acf2183dd3e2f35c6417572d2aa68b4528b3c28aa91eb07da4def557bd'
+            '2987669335ba238b8999149a624db7d5e40d4d939835782ff1ae3bb0a3172c57'
             '1257fb3be713ca26831faea6963d292ec2ccd284f3a6be800142fab270c504fc')
 
 prepare() {
   cd cockpit-$pkgver
-  # disable buggy package-lock check
-  sed -r '/^cmd_make_package_lock_json\b/ a exit 0' -i tools/node-modules
+  ln -sf ../node_modules node_modules
 }
 
 build() {
@@ -36,11 +38,17 @@ build() {
     --disable-dependency-tracking \
     --disable-silent-rules \
     --with-admin-group=wheel
-  make all
+
+  rm -rf dist/
+  # HACK: makepkg normalizes all files after extracting breaking
+  # "make_package_lock_json" as it expects package-lock.json to be newer then
+  # package.json
+  touch package-lock.json
+  make NODE_PATH=/usr/lib/node_modules
 }
 
 package_cockpit() {
-  depends=(krb5 libssh json-glib glib-networking libpwquality systemd
+  depends=(krb5 json-glib glib-networking libpwquality systemd
            openssl kexec-tools python gobject-introspection-runtime)
   provides=(cockpit-pcp)
   replaces=(cockpit-pcp)
