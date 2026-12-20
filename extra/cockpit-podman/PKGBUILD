@@ -1,15 +1,29 @@
 # Maintainer: Massimiliano Torromeo <massimiliano.torromeo@gmail.com>
 
 pkgname=cockpit-podman
-pkgver=134
+pkgver=135
 pkgrel=1
 pkgdesc='Cockpit UI for podman containers'
 arch=('any')
 url='https://github.com/cockpit-project/cockpit-podman'
 license=(LGPL-2.1-or-later)
 depends=(cockpit podman)
-source=("https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-$pkgver.tar.xz")
-sha256sums=('81ce473b1ae4d57779ea25e289639cdc2b38d7afa304f6e881139eebd5eb27b8')
+makedepends=(nodejs esbuild)
+source=("https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-$pkgver.tar.xz"
+	"https://github.com/cockpit-project/$pkgname/releases/download/$pkgver/$pkgname-node-$pkgver.tar.xz")
+sha256sums=('f2b288eceec8921f504bfb89b7cc1164cd04a1d6f8a05f0030633e83a6ed336d'
+            '6c28dda538f1dee0169b320a500b1898ecad29dbbf26afc4609d787eb79e14a1')
+
+prepare() {
+  cd $pkgname
+  ln -sf ../node_modules
+  rm -rf dist runtime-npm-modules.txt metafile.json
+}
+
+build() {
+  cd $pkgname
+  NODE_ENV=production NODE_PATH=/usr/lib/node_modules ./build.js
+}
 
 package() {
   cd $pkgname
