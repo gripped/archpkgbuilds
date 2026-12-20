@@ -3,7 +3,7 @@
 
 pkgname=polkit
 pkgver=128
-pkgrel=1
+pkgrel=2
 pkgdesc="Application development toolkit for controlling system-wide privileges"
 url="https://github.com/polkit-org/polkit"
 arch=(x86_64)
@@ -68,6 +68,12 @@ check() {
 
 package() {
   meson install -C build --destdir "$pkgdir"
+  # fix systemd > 262.3 pam_faillock handling
+  mkdir -p "$pkgdir"/usr/lib/systemd/system/polkit-agent-helper@.service.d/
+cat >"$pkgdir"/usr/lib/systemd/system/polkit-agent-helper@.service.d/ReadWritePaths.conf <<EOF
+[Service]
+ReadWritePaths=/run/faillock/
+EOF
 }
 
 # vim:set sw=2 sts=-1 et:
