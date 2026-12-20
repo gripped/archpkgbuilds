@@ -1,0 +1,48 @@
+From e7be1447ded93017935c4fe1cad4dcbbb549d3ad Mon Sep 17 00:00:00 2001
+From: DeepChirp <DeepChirp@outlook.com>
+Date: Sat, 19 Dec 2026 18:07:19 +0800
+Subject: [PATCH] build: sort items for reproducible builds
+
+---
+ main.go | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/main.go b/main.go
+index 65eae47..877ce78 100644
+--- a/main.go
++++ b/main.go
+@@ -176,6 +176,15 @@ type filteredCodePair struct {
+ 	badCode string
+ }
+ 
++func sortItems(items []geosite.Item) {
++	sort.Slice(items, func(i, j int) bool {
++		if items[i].Type != items[j].Type {
++			return items[i].Type < items[j].Type
++		}
++		return items[i].Value < items[j].Value
++	})
++}
++
+ func filterTags(data map[string][]geosite.Item) {
+ 	var codeList []string
+ 	for code := range data {
+@@ -231,6 +240,7 @@ func filterTags(data map[string][]geosite.Item) {
+ 		for item := range newMap {
+ 			newList = append(newList, item)
+ 		}
++		sortItems(newList)
+ 		data[it.code] = newList
+ 		mergedCodeMap = append(mergedCodeMap, it.badCode)
+ 	}
+@@ -287,6 +297,7 @@ func mergeTags(data map[string][]geosite.Item) {
+ 	for item := range newMap {
+ 		newList = append(newList, item)
+ 	}
++	sortItems(newList)
+ 	data["geolocation-cn"] = newList
+ 	data["cn"] = append(newList, geosite.Item{
+ 		Type:  geosite.RuleTypeDomainSuffix,
+-- 
+2.56.1
+
