@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-langsmith
-pkgver=0.16.5
+pkgver=0.16.6
 pkgrel=1
 pkgdesc="Client library to connect to the LangSmith Observability and Evaluation Platform"
 arch=('any')
@@ -74,7 +74,7 @@ optdepends=(
   'python-opentelemetry-exporter-otlp-proto-http: OpenTelemetry export support'
 )
 source=("git+https://github.com/langchain-ai/langsmith-python.git#tag=v$pkgver")
-sha512sums=('96a8fcc681cb55719ccfef1241a02212c152a4ea824f231cbd2986576bcfef46de9c96ecb02647ca4b1b1beab4b00e15ea3a03edda7bfde82cc98656c1f17deb')
+sha512sums=('6ad943e99bf9d2d4196e58f315affe5073a968475e619e62562688dc32c77b0a351dabfccf332fc9c6e0a3caab9dcfe5ae237202a0ec88d40f58f5dea87fb80a')
 
 prepare() {
   cd langsmith-python
@@ -129,7 +129,8 @@ check() {
   # Evaluation/integration tests use live services; external/wrapper tests need unpackaged optional stacks.
   # Prompt model round-trip cases need unpackaged langchain-anthropic/langchain-openai.
   # Benchmarks need optional benchmarking stacks and are not package tests.
-  PYTHONPATH="$PWD/tests/httpx2_alias:$PWD/src" pytest \
+  # Cap xdist on high-core build hosts to keep pytest-retry worker reporters reachable.
+  PYTHONPATH="$PWD/tests/httpx2_alias:$PWD/src" pytest -n 8 \
     --ignore=bench \
     --ignore=tests/evaluation \
     --ignore=tests/external \
