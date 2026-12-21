@@ -5,7 +5,7 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 
 pkgname=qwen-code
-pkgver=0.26.7
+pkgver=0.26.8
 pkgrel=1
 pkgdesc='Open-source AI agent for the terminal, optimized for Qwen-Coder'
 url='https://github.com/QwenLM/qwen-code'
@@ -32,8 +32,8 @@ optdepends=(
   'sox: voice dictation recording'
 )
 source=("git+https://github.com/QwenLM/qwen-code.git#tag=v${pkgver}")
-sha256sums=('671ac7b86b3cec849c10546a544656d901291ffa0a7bc28344abb5b2917e86a3')
-b2sums=('cd38d12c75634cab0920f6ec7eb89c1d96eff01eacb5bf06b47e680808be12f9513e7f745f06af45f5f0d35f64583bcfaaf3b1cf6f8a6c8b55845d137ae171c7')
+sha256sums=('fd03c61cef212e998648317360d97df5ba136bfc95c8c7d6bdf8c1cd850b84c9')
+b2sums=('ac1aeadc46ba7cd6be35038cfd286a9602d641e939e5795fb5a4408b4b6be2b28975ce66ddd94c381a9973d8506c4cbfbce8d601e420159c57b6aa569d68510a')
 
 prepare() {
   cd $pkgname
@@ -109,7 +109,9 @@ check() {
   # Parallel files also exhaust worker deadlines on shared builders.
   # Retry timing-sensitive tests as upstream release lanes do.
   # https://github.com/QwenLM/qwen-code/pull/10842
-  npm run test --workspaces --if-present -- --testTimeout=30000 \
+  # Use upstream's shared CI budget for cold memory scans on build workers.
+  # https://github.com/QwenLM/qwen-code/pull/13376
+  CI=true npm run test --workspaces --if-present -- --testTimeout=30000 \
     --coverage.enabled=false --no-file-parallelism --retry=2 \
     --exclude="$test_exclude"
 }
