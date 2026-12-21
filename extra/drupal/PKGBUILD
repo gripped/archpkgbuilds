@@ -2,18 +2,18 @@
 # Contributor: Corrado Primier <cp663137@stud.polimi.it>
 
 pkgname=drupal
-pkgver=11.5.0
+pkgver=12.0.1
 pkgrel=1
 pkgdesc="A PHP-based content management platform"
 arch=('any')
 url="https://www.drupal.org/"
-license=('GPL')
+license=('GPL-2.0-only')
 depends=()
 install='drupal.install'
 backup=('etc/webapps/drupal/.htaccess')
 options=(!strip)
 source=(https://ftp.drupal.org/files/projects/$pkgname-$pkgver.tar.gz)
-sha256sums=('f2138ac02cbb90ef705990338b465cd6b35f418f974fb8fc9de1b8949c2e6b85')
+sha256sums=('00765eb719a2d764653f170d707c706255aa01308ccac958b300561355995b12')
 
 package() {
   depends=('php' 'php-gd')
@@ -21,23 +21,23 @@ package() {
   _instdir="$pkgdir"/usr/share/webapps/drupal
   mkdir -p ${_instdir}
   cd ${_instdir}
-  cp -r "$srcdir"/$pkgname-$pkgver/{*,.htaccess} ${_instdir}
+  cp -r "$srcdir"/$pkgname-$pkgver/* ${_instdir}
 
   # move .htaccess
   mkdir -p "$pkgdir"/etc/webapps/drupal
-  sed -i '1,1iRequire all denied' ${_instdir}/.htaccess
-  mv ${_instdir}/.htaccess "$pkgdir"/etc/webapps/drupal/.htaccess
-  ln -s /etc/webapps/drupal/.htaccess ${_instdir}/.htaccess
+  sed -i '1,1iRequire all denied' ${_instdir}/web/.htaccess
+  mv ${_instdir}/web/.htaccess "$pkgdir"/etc/webapps/drupal/.htaccess
+  ln -s /etc/webapps/drupal/.htaccess ${_instdir}/web/.htaccess
 
   # move sites/
   mkdir -p "$pkgdir"/var/lib/drupal/
-  mv ${_instdir}/sites "$pkgdir"/var/lib/drupal/sites
-  ln -s /var/lib/drupal/sites ${_instdir}/sites
+  mv ${_instdir}/web/sites "$pkgdir"/var/lib/drupal/sites
+  ln -s /var/lib/drupal/sites ${_instdir}/web/sites
 
   # apache config example
   cat >"$pkgdir"/etc/webapps/drupal/apache.example.conf <<EOF
-	Alias /drupal "/usr/share/webapps/drupal"
-	<Directory "/usr/share/webapps/drupal">
+	Alias /drupal "/usr/share/webapps/drupal/web"
+	<Directory "/usr/share/webapps/drupal/web">
 		AllowOverride All
 		Options FollowSymlinks
 		Require all granted
