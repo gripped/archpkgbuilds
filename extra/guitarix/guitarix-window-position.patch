@@ -1,0 +1,61 @@
+From 6e97d42664adc30c6a50a47aed456919d1329519 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Sun, 20 Dec 2026 00:02:59 +0100
+Subject: [PATCH] Fix main window position drift with client-side decorations
+
+The main window position drifts towards the upper-left corner after
+repeated restarts when using client-side decorations (CSD).
+
+Retrieve the window position on configure events rather than during
+destruction, when it may be too late to obtain the correct coordinates.
+Use Gtk::Window::get_position() consistently instead of
+Gdk::Window::get_root_origin().
+---
+ trunk/src/gx_head/gui/gx_main_window.cpp | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/trunk/src/gx_head/gui/gx_main_window.cpp b/trunk/src/gx_head/gui/gx_main_window.cpp
+index c16d6a26..840a6cef 100644
+--- a/trunk/src/gx_head/gui/gx_main_window.cpp
++++ b/trunk/src/gx_head/gui/gx_main_window.cpp
+@@ -1229,6 +1229,8 @@ void MainWindow::on_dir_changed() {
+ }
+ 
+ void MainWindow::on_configure_event(GdkEventConfigure *ev) {
++    bld.window->get_position(options.mainwin_x, options.mainwin_y);
++
+     if (freezer.check_thaw(ev->width, ev->height)) {
+ 	if (actions.show_rack->get_active()) {
+ 	    options.window_height = ev->height;
+@@ -2387,7 +2389,7 @@ void MainWindow::on_nsm_save() {
+     if (!bld.window->get_window()) {
+         return;
+     }
+-    bld.window->get_window()->get_root_origin(options.mainwin_x, options.mainwin_y);
++    bld.window->get_position(options.mainwin_x, options.mainwin_y);
+     int mainwin_width;
+     bld.window->get_size(mainwin_width, options.mainwin_height);
+     options.write_ui_vars();
+@@ -2395,7 +2397,7 @@ void MainWindow::on_nsm_save() {
+ 
+ bool MainWindow::on_window_state_changed(GdkEventWindowState* event) {
+     if (event->changed_mask & event->new_window_state & (Gdk::WINDOW_STATE_ICONIFIED|Gdk::WINDOW_STATE_WITHDRAWN)) {
+-        bld.window->get_window()->get_root_origin(options.mainwin_x, options.mainwin_y);
++        bld.window->get_position(options.mainwin_x, options.mainwin_y);
+     }
+     return false;
+ }
+@@ -2910,10 +2912,6 @@ MainWindow::~MainWindow() {
+ #endif
+     int mainwin_width;
+     bld.window->get_size(mainwin_width, options.mainwin_height);
+-    Glib::RefPtr<Gdk::Window> win = bld.window->get_window();
+-    if (win) {
+-	win->get_root_origin(options.mainwin_x, options.mainwin_y);
+-    }
+     if (actions.presets->get_active()) {
+ 	options.preset_window_height = bld.preset_scrolledbox->get_allocation().get_height();
+     }
+-- 
+2.56.1
+
