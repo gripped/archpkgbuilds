@@ -1,0 +1,30 @@
+--- a/src/PostgREST/AppState.hs
++++ b/src/PostgREST/AppState.hs
+@@ -32,0 +33 @@
++import qualified Hasql.Pool.Config    as Pool
+@@ -114,5 +115,7 @@
+-  SQL.acquire
+-    configDbPoolSize
+-    (fromIntegral configDbPoolAcquisitionTimeout)
+-    (fromIntegral configDbPoolMaxLifetime)
+-    (toUtf8 configDbUri)
++  SQL.acquire $ Pool.settings
++    [ Pool.size configDbPoolSize
++    , Pool.acquisitionTimeout (fromIntegral configDbPoolAcquisitionTimeout)
++    , Pool.agingTimeout (fromIntegral configDbPoolMaxLifetime)
++    , Pool.idlenessTimeout 30
++    , Pool.staticConnectionSettings (toUtf8 configDbUri)
++    ]
+--- a/test/spec/Main.hs
++++ b/test/spec/Main.hs
+@@ -3,0 +4 @@
++import qualified Hasql.Pool.Config          as Pool
+@@ -68 +69,7 @@
+-  pool <- P.acquire 3 10 60 $ toUtf8 $ configDbUri testCfg
++  pool <- P.acquire $ Pool.settings
++    [ Pool.size 3
++    , Pool.acquisitionTimeout 10
++    , Pool.agingTimeout 60
++    , Pool.idlenessTimeout 60
++    , Pool.staticConnectionSettings (toUtf8 $ configDbUri testCfg)
++    ]

@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=10.2.0
-pkgrel=9
+pkgver=11.0.0
+pkgrel=4
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -25,7 +25,7 @@ makedepends=('ghc' 'git' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doct
 checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'python-pytest'
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
 source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver")
-sha512sums=('d07c7c8115bf4fda0fe49d05340ed0895f44ae2030f9f48b56c28cbac5cc6bb315c248b4449e897e9ce42223463021972b37236a953bc7cec61ae6e22425d68d')
+sha512sums=('2b35b4ee5620aba7a8881ac7c9e6ee7e17077d14d569b5f9ea9a4dda0cf76491eaa0cb37c0ad75576d6184142b71bb4806a91600c2e542bc36975741dbe63445')
 
 prepare() {
     cd $pkgname
@@ -37,10 +37,7 @@ prepare() {
              s/Fuzzy\.getOne (\w+) (.*)/snd <$> Fuzzy.findOne \2 \1/
              s/Fuzzy\.get (\w+) (\w+)/Fuzzy.find \2 \1/
              s/<\$> snd <\$> Fuzzy/. snd <$> Fuzzy/' src/PostgREST/Error.hs
-    # hasql-pool 0.10 requires an explicit idle timeout.
-    # https://github.com/PostgREST/postgrest/pull/2786
-    sed -i '/(fromIntegral configDbPoolMaxLifetime)/a\    30' src/PostgREST/AppState.hs
-    sed -i 's/P\.acquire 3 10 60 /P.acquire 3 10 60 60 /' test/spec/Main.hs
+    patch -Np1 < "$startdir/postgrest-hasql-pool-1.patch"
     # jose 0.12 generalizes JWT headers, so select the standard signed JWT type.
     # https://github.com/frasertweedale/hs-jose/blob/v0.12/CHANGELOG.md
     sed -i -e '/{-# LANGUAGE RecordWildCards #-}/a {-# LANGUAGE TypeApplications #-}' \
