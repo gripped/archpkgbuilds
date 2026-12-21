@@ -2,23 +2,35 @@
 # Contributor: Eric Bélanger <eric@archlinux.org>
 
 pkgname=bluefish
-pkgver=2.2.19
-pkgrel=2
+pkgver=2.4.2
+pkgrel=1
 pkgdesc='A powerful HTML editor for experienced web designers and programmers'
 arch=('x86_64')
 url='http://bluefish.openoffice.nl/'
-license=('GPL3')
+license=('GPL-3.0-or-later')
 depends=('gtk3' 'enchant' 'python')
 makedepends=('gucharmap' 'intltool')
 optdepends=('gucharmap: for using the charmap plugin')
 install=$pkgname.install
-source=("https://www.bennewitz.com/$pkgname/stable/source/$pkgname-$pkgver.tar.bz2"{,.sig})
+source=("https://www.bennewitz.com/$pkgname/stable/source/$pkgname-$pkgver.tar.bz2"{,.sig}
+        bluefish-window-size.patch
+        gettext0.26.patch)
 validpgpkeys=(64979277BAFF2D4CB637AC3B291C63A6B78DFBA1) # Olivier Sessink <olivier@bluefish.openoffice.nl>
-sha512sums=('e66de6b0a7181b824d50a7765f045754e57d9039df08b874b0abc0a3bab43210162ff495ac778dbd8f3a707f70f16d44dbaa62c62b6d0aad3c8d110082fe36bd'
-            'SKIP')
+sha512sums=('e2944719940725ba8b08a35959ad4cc4f445049150b01528d0f84aae689c4d0bbc4043deb5eb3d041f9c412024605b2b7f770c9b3ddf3b0598e4a672e44fcbac'
+            'SKIP'
+            'de2dd63cbc5607c54f4e08da3525c10ec8fc72425fcadd31e2df7abb3220a0d1d4d8fe49639ada4c0ff25e42cd6f77074638bc0adcbec4a281d260da0e42141e'
+            'c377dc5c621938e8709a4bb0e346c8aecb4f5b15a37a713b8e8819dcc791504a0a89021ef7601bebe4a6e38a3f66f5b9d5671a468d3a47d7220b149173ae247e')
 
 prepare() {
   cd $pkgname-$pkgver
+
+  # Fix window size growing with client-side decorations
+  # https://sourceforge.net/p/bluefish/tickets/142/
+  patch -Np1 -i ../bluefish-window-size.patch
+
+  # Fix build with gettext 0.26
+  patch -Np1 -i ../gettext0.26.patch
+
   autoreconf -vif
 }
 
@@ -32,8 +44,6 @@ build() {
     --enable-spell-check \
     --disable-update-databases \
     --disable-xml-catalog-update
-
-  sed -i -e 's/ -shared / -Wl,-O1,--as-needed\0/g' libtool
 
   make
 }
