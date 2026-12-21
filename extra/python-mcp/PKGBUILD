@@ -2,8 +2,8 @@
 
 pkgbase=python-mcp
 pkgname=(python-mcp python-mcp-types)
-pkgver=2.3.0
-pkgrel=2
+pkgver=2.4.0
+pkgrel=1
 arch=(any)
 url='https://github.com/modelcontextprotocol/python-sdk'
 license=(MIT)
@@ -40,6 +40,7 @@ checkdepends=(
   python-inline-snapshot
   python-logfire-sdk
   python-opentelemetry-sdk
+  python-pillow
   python-pytest
   python-pytest-examples
   python-pytest-xdist
@@ -48,7 +49,13 @@ checkdepends=(
   ruff
 )
 source=("git+https://github.com/modelcontextprotocol/python-sdk.git#tag=v$pkgver")
-b2sums=('13a48f64e4347a2def79cb2e7bfd834da2ac8418db5deb625d9c572ed7d55dcc7ae255b14d0123fb59bd39408f32b2fa8a06b46dd5ef6bd8dad5dbc676a25bbe')
+b2sums=('23c11600ac1bdc06fa0302a903cd6ef7c4d57a04dfc056d3bfd572a536ab38dd5316cf4f20f691639bea475aaeb6b43b1a93b29ebc7cacef586bde11e876a241')
+
+prepare() {
+  cd python-sdk
+  # Avoid importing mcp while pytest parses warning filters and initializes Pydantic plugins.
+  sed -i 's/mcp\.MCPDeprecationWarning/UserWarning/g' pyproject.toml
+}
 
 build() {
   cd python-sdk
@@ -62,7 +69,12 @@ check() {
   python -m venv --system-site-packages test-env
   test-env/bin/python -m installer dist/*.whl src/mcp-types/dist/*.whl
   # Translation-tool tests require the unpackaged Zensical module.
+  # Logfire's pytest plugin imports logs aliases deprecated in OpenTelemetry 1.46.
+  # https://github.com/open-telemetry/opentelemetry-python/pull/5733
   PYTHONPATH="$PWD/examples" test-env/bin/python -m pytest \
+    -W 'default:The opentelemetry._logs module is deprecated since version 1.46.0:DeprecationWarning' \
+    -W 'default:The opentelemetry.sdk._logs module is deprecated since version 1.46.0:DeprecationWarning' \
+    -W 'default:The opentelemetry.exporter.otlp.proto.http._log_exporter module is deprecated since version 1.46.0:DeprecationWarning' \
     --ignore tests/docs/test_translations.py
 }
 
