@@ -1,0 +1,89 @@
+From f998b3f7d6b2eee34004dab51656f423e25f75f9 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Sat, 19 Dec 2026 17:19:57 +0100
+Subject: [PATCH] Fix window geometry handling with CSD
+
+Use Gtk.Window.get_position() and get_size() instead of Gdk frame
+extents and configure event dimensions when saving window geometry.
+This prevents window sizes from growing on subsequent launches.
+
+Also stop explicitly setting Gdk window decorations for floating
+toolstack windows, avoiding duplicate decorations with CSD.
+---
+ gui/toolstack.py | 18 ++++++++----------
+ gui/workspace.py | 10 +++-------
+ 2 files changed, 11 insertions(+), 17 deletions(-)
+
+diff --git a/gui/toolstack.py b/gui/toolstack.py
+index 3e5378bd6..4a56a4022 100644
+--- a/gui/toolstack.py
++++ b/gui/toolstack.py
+@@ -1049,12 +1049,6 @@ def _map_cb(self, widget):
+             if workspace:
+                 workspace._floating.add(self)
+             win = widget.get_window()
+-            decor = (
+-                Gdk.WMDecoration.TITLE
+-                | Gdk.WMDecoration.BORDER
+-                | Gdk.WMDecoration.RESIZEH
+-            )
+-            win.set_decorations(decor)
+             wmfuncs = Gdk.WMFunction.RESIZE | Gdk.WMFunction.MOVE
+             win.set_functions(wmfuncs)
+         # Hack to force an initial x,y position to be what was saved, used
+@@ -1095,10 +1089,14 @@ def _set_onmap_position(self, reset):
+     def _configure_cb(self, widget, event):
+         """Track the window size and position when it changes"""
+         frame = self.get_window().get_frame_extents()
+-        x = max(0, frame.x)
+-        y = max(0, frame.y)
+-        # The content size, and upper-left frame position; will be saved
+-        self._layout_position = dict(x=x, y=y, w=event.width, h=event.height)
++        x, y = self.get_position()
++        w, h = self.get_size()
++        self._layout_position = dict(
++            x=max(0, x),
++            y=max(0, y),
++            w=w,
++            h=h,
++        )
+         # Frame extents, used internally for rollover accuracy; not saved
+         self._frame_size = frame.width, frame.height
+ 
+diff --git a/gui/workspace.py b/gui/workspace.py
+index f65b33f0a..dc9c4c176 100644
+--- a/gui/workspace.py
++++ b/gui/workspace.py
+@@ -604,18 +604,16 @@ def _toplevel_configure_cb(self, toplevel, event):
+         # Avoid saving fullscreen positions. The timeout is a bit of hack, but
+         # it's necessary because the state change event and the configure event
+         # when fullscreening don't have a sensible order.
+-        w, h = event.width, event.height
+         srcid = self._save_toplevel_pos_timeout
+         if srcid:
+             GLib.source_remove(srcid)
+         srcid = GLib.timeout_add(
+             250,
+             self._save_toplevel_pos_timeout_cb,
+-            w, h,
+         )
+         self._save_toplevel_pos_timeout = srcid
+ 
+-    def _save_toplevel_pos_timeout_cb(self, w, h):
++    def _save_toplevel_pos_timeout_cb(self):
+         """Toplevel window position recording (post-"configure-event" oneshot)
+ 
+         Saves the (x,y) from the frame and the (w,h) from the configure event:
+@@ -626,10 +624,8 @@ def _save_toplevel_pos_timeout_cb(self, w, h):
+         if self._is_fullscreen or self._is_maximized:
+             return False
+         toplevel = self.get_toplevel()
+-        gdk_win = toplevel.get_window()
+-        extents = gdk_win.get_frame_extents()
+-        x = max(0, extents.x)
+-        y = max(0, extents.y)
++        x, y = toplevel.get_position()
++        w, h = toplevel.get_size()
+         pos = dict(x=x, y=y, w=w, h=h)
+         self._toplevel_pos = pos
+         return False
