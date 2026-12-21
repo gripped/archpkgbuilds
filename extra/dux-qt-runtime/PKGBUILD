@@ -1,0 +1,75 @@
+# Maintainer: Caleb Maclennan <caleb@alerque.com>
+
+pkgname=dux-qt-runtime
+pkgver=0.4.88
+pkgrel=3
+pkgdesc='Quickshell QML runtime as a shared library with a C entry point'
+arch=(x86_64 aarch64)
+url="https://github.com/duxlabs-dev/$pkgname"
+license=(LGPL-3.0-only)
+depends=(cpptrace
+         dbus
+         libgcc
+         glibc # libc.so libm.so
+         glib2
+         libdrm # libdrm.so
+         libglvnd
+         libpipewire
+         libxcb # libxcb.so
+         libxkbcommon
+         mesa # libgbm.so
+         pam
+         polkit
+         qt6-base # libQt6Core.so libQt6DBus.so libQt6Gui.so libQt6Network.so libQt6WaylandClient.so libQt6Widgets.so
+         qt6-declarative # libQt6Qml.so libQt6Quick.so
+         qt6-wayland
+         wayland)
+makedepends=(cli11
+             cmake
+             ninja
+             pkgconf
+             qt6-shadertools
+             spirv-tools
+             vulkan-headers
+             wayland-protocols)
+optdepends=('qt6-svg: svg images and icons')
+replaces=(dux-qt-base-bin
+          dux-qt-base
+          dux-qt-runtime-bin)
+_archive="$pkgname-$pkgver"
+source=("$url/archive/refs/tags/v$pkgver/$_archive.tar.gz")
+sha256sums=('65a05a371967cd6b34310858dc7eed0b7ddb6b050cbdedf91229d499e6c4b2fc')
+
+build() {
+	cd "$_archive"
+	local cmake_flags=(
+		CMAKE_BUILD_TYPE=Relese
+		CMAKE_INSTALL_PREFIX=/usr
+		CMAKE_INSTALL_LIBDIR=lib
+		DISTRIBUTOR='Arch Linux'
+		GIT_REVISION="v$pkgver"
+	)
+	cmake -B build -S . -G Ninja -W no-author "${cmake_flags[@]/#/-D }"
+	cmake --build build
+}
+
+package() {
+	depends+=(libgcc_s.so
+	          libEGL.so
+	          libOpenGL.so
+	          libcpptrace.so
+	          libgio-2.0.so
+	          libgio-2.0.so
+	          libglib-2.0.so
+	          libgobject-2.0.so
+	          libpam.so
+	          libpipewire-0.3.so
+	          libpolkit-agent-1.so
+	          libpolkit-gobject-1.so
+	          libstdc++.so
+	          libwayland-client.so)
+	provides=(libdux-qt-runtime.so)
+	cd "$_archive"
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE LICENSE-GPL
+}
