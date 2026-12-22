@@ -1,0 +1,13 @@
+--- a/rust/src/async_handle.rs
++++ b/rust/src/async_handle.rs
+@@ -177,7 +177,9 @@ async fn polling_task(handle_data: &HandleData) -> Result<(), FatalErrorKind> {
+         new_command,
+     } = handle_data;
+     let fd = handle.aio_get_fd().map_err(Error::to_fatal)?;
+-    let tokio_fd = AsyncFd::new(fd)?;
++    // SAFETY: `fd` is the NBD handle socket. It stays open and unchanged
++    // for the lifetime of this AsyncFd and the polling task.
++    let tokio_fd = unsafe { AsyncFd::register(fd) }.map_err(std::io::Error::from)?;
+     let mut events = Events::with_capacity(1);
+     let mut poll = Poll::new()?;
+ 
