@@ -7,7 +7,7 @@ pkgname=(
   iempluginsuite-{standalone,vst3}
 )
 pkgver=1.14.1
-pkgrel=3
+pkgrel=4
 pkgdesc="Plug-in suite including Ambisonic plug-ins up to 7th order"
 arch=(x86_64)
 url="https://plugins.iem.at"
@@ -17,14 +17,16 @@ makedepends=(
   cmake
   fftw
   freetype2
-  gcc-libs
   gendesk
+  git
   glibc
   jack
   juce
+  libgcc
   libglvnd
   libjpeg-turbo
   libpng
+  libstdc++
   libx11
   libxcursor
   libxext
@@ -33,14 +35,14 @@ makedepends=(
   zlib
 )
 source=(
-  $pkgbase-$pkgver.tar.gz::https://git.iem.at/audioplugins/$_name/-/archive/v$pkgver/$_name-v$pkgver.tar.gz
+  git+https://git.iem.at/audioplugins/$_name.git#tag=v$pkgver
   $pkgbase.directory
   $pkgbase.menu
 )
-sha512sums=('4eafbdb22470b9bd1d15bf9da799801c9a18e6a06a3b8b50c4a4f2c8410099851e25bd819eb5fdecfa22ac1617c3448b6641fdf9d66a582a78265fa09d93c829'
+sha512sums=('SKIP'
             '412ac2581089babfe57b10c06dca86c19a8b708b76af70283d3b35dd1deffc8f7c654d9e7d182da8b0fa2f40cafe46fc855890e0aed7d11530de3c0d56bf17dd'
             '2d290b5b8c9320013abb97e0a9051c6687a92700433454c88d4c89fe122c9b1537e128faf7060715c63eb28e93ad9f3f1a98765a7a5934e4f8bd0a8c20254ab3')
-b2sums=('29fb3570087a68a63e19df5381a8782b1385b04b3b716e9d81864d6d37cf34a7ad88440a2d2d6c68bc49ee3fdb294e163b628bc9edc4962deb7442e9ff311034'
+b2sums=('SKIP'
         'fa85f3ced5143524fac1d6403179052a520307e880902bddd0d239e580c6c2fe1368f6f78bad2950e2e06217e1fd318a52ef810b65e0870636006d87615c7e99'
         '1ea251abb358de7675012b9c9bc6a7187c4c171267f4466437e1d324c1a19ed6e8f5b2eeb625093cfa0303ea534f9d4cd900966338b18126a09a41b6a3939dfc')
 _names=(
@@ -118,7 +120,7 @@ prepare() {
   )
 
   # juce upstream YOLO moved the directory somewhere between 7.0.5 and 7.0.7
-  sed 's|juce_audio_plugin_client/utility|juce_audio_plugin_client/detail|g' -i $_name-v$pkgver/resources/Standalone/MyStandaloneFilterWindow.h
+  sed 's|juce_audio_plugin_client/utility|juce_audio_plugin_client/detail|g' -i $_name/resources/Standalone/MyStandaloneFilterWindow.h
 
   for name in "${_names[@]}"; do
     gendesk -n \
@@ -140,7 +142,7 @@ build() {
     -D IEM_BUILD_STANDALONE=ON
     -D IEM_BUILD_VST3=ON
     -D IEM_USE_SYSTEM_JUCE=ON
-    -S $_name-v$pkgver
+    -S $_name
     -W no-dev
   )
 
@@ -153,7 +155,7 @@ package_iempluginsuite() {
     $pkgbase-{standalone,vst3}
   )
 
-  install -vDm 644 $_name-v$pkgver/{ChangeLog,README}.md -t "$pkgdir/usr/share/doc/$pkgbase/"
+  install -vDm 644 $_name/{ChangeLog,README}.md -t "$pkgdir/usr/share/doc/$pkgbase/"
 }
 
 package_iempluginsuite-standalone() {
@@ -169,12 +171,13 @@ package_iempluginsuite-standalone() {
     alsa-lib
     fftw
     freetype2
-    gcc-libs
     glibc
     jack  # likely dlopen'ed :(
+    libgcc
     libglvnd
     libpng
     libjpeg-turbo
+    libstdc++
     zlib
   )
 
@@ -200,11 +203,12 @@ package_iempluginsuite-vst3() {
     alsa-lib
     fftw
     freetype2
-    gcc-libs
     glibc
+    libgcc
     libglvnd
     libpng
     libjpeg-turbo
+    libstdc++
     vst3-host
     zlib
   )
