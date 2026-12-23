@@ -1,0 +1,65 @@
+From c92082b487685ef0b6d87dcfed31411dd6c9671b Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Wed, 23 Dec 2026 02:03:54 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/meson.build                             | 8 ++++++++
+ data/no.bragefuglseth.Keypunch.desktop.in.in | 1 +
+ data/no.bragefuglseth.Keypunch.service.in    | 3 +++
+ meson.build                                  | 1 +
+ 4 files changed, 13 insertions(+)
+ create mode 100644 data/no.bragefuglseth.Keypunch.service.in
+
+diff --git a/data/meson.build b/data/meson.build
+index bbe1121..b15f898 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -67,4 +67,12 @@ test('Validate schema file',
+      compile_schemas,
+      args: ['--strict', '--dry-run', meson.current_source_dir()])
+ 
++configure_file(
++  input: '@0@.service.in'.format(base_id),
++  output: '@0@.service'.format(app_id),
++  configuration: conf,
++  install: true,
++  install_dir: get_option('datadir') / 'dbus-1' / 'services',
++)
++
+ subdir('artwork' / 'icon')
+diff --git a/data/no.bragefuglseth.Keypunch.desktop.in.in b/data/no.bragefuglseth.Keypunch.desktop.in.in
+index 81b0c03..c0720bd 100644
+--- a/data/no.bragefuglseth.Keypunch.desktop.in.in
++++ b/data/no.bragefuglseth.Keypunch.desktop.in.in
+@@ -8,3 +8,4 @@ Type=Application
+ Categories=Education;
+ Keywords=typing;trainer;touch typing;keyboard;speed;wpm;words per minute;accuracy;test;
+ StartupNotify=true
++DBusActivatable=true
+diff --git a/data/no.bragefuglseth.Keypunch.service.in b/data/no.bragefuglseth.Keypunch.service.in
+new file mode 100644
+index 0000000..6c1ab39
+--- /dev/null
++++ b/data/no.bragefuglseth.Keypunch.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@APP_ID@
++Exec=@BINDIR@/keypunch --gapplication-service
+diff --git a/meson.build b/meson.build
+index f8ed1dd..6470443 100644
+--- a/meson.build
++++ b/meson.build
+@@ -26,6 +26,7 @@ conf.set('BASE_ID', base_id)
+ conf.set('BASE_PATH', base_path)
+ conf.set('VERSION', meson.project_version())
+ conf.set('GETTEXT_PACKAGE', 'keypunch')
++conf.set('BINDIR', get_option('prefix') / get_option('bindir'))
+ conf.set('LOCALEDIR', get_option('prefix') / get_option('localedir'))
+ conf.set('PKGDATADIR', get_option('prefix') / get_option('datadir') / meson.project_name())
+ 
