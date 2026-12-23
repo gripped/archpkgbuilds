@@ -9,7 +9,7 @@ epoch=1
 # https://github.com/Xilinx/XRT/blob/2.21.75/src/CMake/settings.cmake#L57
 plugin_version="2.21.75"
 
-pkgrel=2
+pkgrel=3
 pkgdesc='Runtime for AIE and FPGA based platforms'
 arch=('x86_64')
 url='https://github.com/amd/xdna-driver'
@@ -56,6 +56,9 @@ prepare() {
   sed -i '/driver/d' src/CMakeLists.txt
   # New warnings in GCC 15 trigger compiler error
   find . -name "*.cmake" -exec sed -i 's/-Werror//' {} \;
+  # Use the memory-order constant valid in both C++17 and C++20 and later.
+  sed -i 's/std::memory_order::memory_order_seq_cst/std::memory_order_seq_cst/g' \
+    src/shim/umq/{dbg_hwq,hwq}.cpp
   # Force kernel header location
   local kernelvar=$(</usr/src/linux/version)
   find . -name "*.cpp" -exec sed -i "s@#include <drm/@#include </usr/lib/modules/$kernelvar/build/include/uapi/drm/@" {} \;
