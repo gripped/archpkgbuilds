@@ -5,10 +5,10 @@
 
 pkgbase=tensorflow
 pkgname=(tensorflow tensorflow-opt tensorflow-cuda tensorflow-opt-cuda python-tensorflow python-tensorflow-opt python-tensorflow-cuda python-tensorflow-opt-cuda)
-pkgver=2.22.0
+pkgver=2.22.1
 _pkgver=2.22.0
 _bazelver=7.7.0
-pkgrel=4
+pkgrel=1
 # The following are hermetic versions of CUDA, CUDNN and NVSHMEM. Use the latest versions
 # that tensorflow currently supports. See https://github.com/tensorflow/tensorflow/blob/v2.21.0/third_party/xla/workspace0.bzl#L146
 # to find the commit to use in the link below
@@ -20,7 +20,7 @@ _ncclver=2.30.7
 pkgdesc="Library for computation using data flow graphs for scalable machine learning"
 url="https://www.tensorflow.org/"
 license=(Apache-2.0)
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 depends=('c-ares' 'pybind11' 'openssl' 'libpng' 'curl' 'giflib' 'icu' 'libjpeg-turbo' 'intel-oneapi-openmp'
          'intel-oneapi-compiler-shared-runtime-libs')
 makedepends=('bazel' 'git' 'openmp' 'tinyxxd'
@@ -37,10 +37,10 @@ sha512sums=('c964c55bff251a9cfff9e94af430c7d5f9d9003c66994214a1786157a7d2fe8f194
             'b3ac22ede074decdb751adbc8f0324f4b729ffb4927fddcc67250e2f2a2812d2ed6ff515ed98cb3eaf5c1e4b755d6b780f5515181b6f10f046dbaa91e0eb1964'
             'f4a16944bafc4f75df745163f09612aed12d6353eb5564c734197ae33b7b4e27ace77c50610f147a7ed623612b335385176c9c3f654db2011bbeeeedc63c0203'
             '8d9641948bf548d27bf64dfef863ad875053cecd6b019a8b88e9eae6a7b99407d87112e1d22feebaacf2bdb6def0a9ad3f86841f1e92222d9282bd8539f869fc')
-source_x86_64=("https://github.com/bazelbuild/bazel/releases/download/${_bazelver}/bazel_nojdk-${_bazelver}-linux-x86_64")
-source_aarch64=("https://github.com/bazelbuild/bazel/releases/download/${_bazelver}/bazel_nojdk-${_bazelver}-linux-arm64")
 sha512sums_x86_64=('206d9a1c98deba75435fe69597ce47dedfe3bb73b0af145245870516d9b2a534e49a8ece765cea5fe80cec57e254bc6655cdab0b194717a89976ed67d9330cf6')
 sha512sums_aarch64=('f3d22390025826ded29bc9d5b35d01d98244c44abe5d4166184b0f14be16432b1867178e2bcf71a5ee5f78beb10f84a91b6bb2f398a0554ba3840e6f8dbbd38a')
+source_x86_64=("https://github.com/bazelbuild/bazel/releases/download/${_bazelver}/bazel_nojdk-${_bazelver}-linux-x86_64")
+source_aarch64=("https://github.com/bazelbuild/bazel/releases/download/${_bazelver}/bazel_nojdk-${_bazelver}-linux-arm64")
 
 # consolidate common dependencies to prevent mishaps
 _common_py_depends=(python-termcolor python-astor python-gast python-numpy python-protobuf absl-py
@@ -207,7 +207,6 @@ build() {
       //tensorflow:libtensorflow.so \
       //tensorflow:libtensorflow_cc.so \
       //tensorflow:libtensorflow_framework.so
-#      //tensorflow:install_headers \
 
 
   echo "Building with Python and without cuda and without non-x86-64 optimizations"
@@ -231,7 +230,6 @@ build() {
       //tensorflow:libtensorflow.so \
       //tensorflow:libtensorflow_cc.so \
       //tensorflow:libtensorflow_framework.so
-#      //tensorflow:install_headers \
 
   # Exit early here on non-x86_64 because the remaining builds are x86-64 specific.
   [[ $CARCH == x86_64 ]] || return 0
@@ -257,7 +255,6 @@ build() {
       //tensorflow:libtensorflow.so \
       //tensorflow:libtensorflow_cc.so \
       //tensorflow:libtensorflow_framework.so
-#      //tensorflow:install_headers \
 
 
   echo "Building with Python and without cuda and with non-x86-64 optimizations"
@@ -281,7 +278,6 @@ build() {
       //tensorflow:libtensorflow.so \
       //tensorflow:libtensorflow_cc.so \
       //tensorflow:libtensorflow_framework.so
-#      //tensorflow:install_headers \
 }
 
 _package() {
@@ -289,8 +285,6 @@ _package() {
 
   # install headers first
   install -d "${pkgdir}"/usr/include/tensorflow
-# NOTE: the bazel target //tensorflow:install_headers does not work
-#  cp -r bazel-bin/tensorflow/include/* "${pkgdir}"/usr/include/tensorflow/
 
   # install python-version to get all extra headers
   local wheel_package=$(find -L "$python_build_dir"/bazel-out -name "tensor*.whl")
