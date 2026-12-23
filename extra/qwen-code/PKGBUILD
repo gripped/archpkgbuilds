@@ -5,7 +5,7 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 
 pkgname=qwen-code
-pkgver=0.26.9
+pkgver=0.27.0
 pkgrel=1
 pkgdesc='Open-source AI agent for the terminal, optimized for Qwen-Coder'
 url='https://github.com/QwenLM/qwen-code'
@@ -32,8 +32,8 @@ optdepends=(
   'sox: voice dictation recording'
 )
 source=("git+https://github.com/QwenLM/qwen-code.git#tag=v${pkgver}")
-sha256sums=('08fe685603911fab51aaccdeec353dfbed9fe2f2fbd232ec9b3dc0b964d2793b')
-b2sums=('0c94b8a1adeade358b130bf8953f7c82cd21f6a4511870af8911f99371654664d500d3a89b5bdc792b1df87d6c04ddf4df72a7a5799f27cf9954929cf85956cf')
+sha256sums=('f933682877378638ed34502d5907dfa71c779d9ee7c621f81b24bfd404f81e68')
+b2sums=('2ce794d61ef856fd5dcbb14fc03ab6b874ef382b8845c96431b5e92a57a182a5052e257058a5949c9b9277a050685e729639a3fc2823512fbdd1aa0ee351e166')
 
 prepare() {
   cd $pkgname
@@ -67,6 +67,28 @@ prepare() {
   # https://github.com/nodejs/node/issues/64549
   sed -i "s/it('retains the original write error/it.skip('retains the original write error/" \
     packages/cli/src/acp-integration/acp-output.test.ts
+  # Git's write-tree reads through index.lock, so add -A surfaces the lock error.
+  sed -i -e 's|rejects a commit --all when write-tree cannot snapshot the index|rejects a commit --all when the index is locked|' \
+    -e 's|Wedge the index lock so `write-tree` fails before `add -A` runs|Lock the index so git add -A fails after write-tree succeeds|' \
+    -e 's|Wedge the index lock so write-tree fails|Lock the index so git add -A fails|' \
+    packages/cli/src/serve/routes/workspace-git-branches.test.ts
+  sed -i "s/expect(body).toContain('failed to snapshot index');/expect(body).toContain('index.lock');/" \
+    packages/cli/src/serve/routes/workspace-git-branches.test.ts
+  # Force write-tree to fail to keep non-unmerged snapshot-failure coverage.
+  sed -i 's|    // Wedge the index lock so write-tree fails but ls-files --unmerged is|    // Force write-tree to fail so ls-files --unmerged is|' \
+    packages/core/src/utils/git-branches.test.ts
+  sed -i "s/write(dir, { '.git\/index.lock': '' });/const env = gitShim(hermeticEnv(), [{ match: 'write-tree', script: 'exit 1' }]);/" \
+    packages/core/src/utils/git-branches.test.ts
+  sed -i "/refuses add -A when write-tree fails for a non-unmerged reason/,/^  });/ \
+    s/gitCommit(dir, 'feat: x', { all: true })/gitCommit(dir, 'feat: x', { all: true }, env)/" \
+    packages/core/src/utils/git-branches.test.ts
+  # Git 2.98 resolves @{push} under simple to the configured push remote.
+  sed -i -e 's|    // Under the default `push.default=simple`, git refuses to resolve|    // Git 2.98 resolves the configured push remote under|' \
+    -e 's|    // `@{push}` in a triangular repo even though a plain `git push`|    // `push.default=simple`, matching what a plain `git push`|' \
+    -e 's|^    // succeeds .*$|    // targets; the listing now names that push destination.|' \
+    packages/core/src/utils/git-branches.test.ts
+  sed -i "s/expect(simpleHead?.pushTarget).toBeUndefined();/expect(simpleHead?.pushTarget).toBe('origin\/master');/" \
+    packages/core/src/utils/git-branches.test.ts
   pnpm install --frozen-lockfile --ignore-scripts
   # Upstream postinstall applies dependency patches; install scripts are disabled above.
   ./node_modules/.bin/patch-package
