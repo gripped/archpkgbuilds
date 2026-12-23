@@ -5,8 +5,8 @@
 _pkgname=EasyTier
 pkgbase=easytier
 pkgname=(${pkgbase} ${pkgbase}-core ${pkgbase}-cli ${pkgbase}-web)
-pkgver=2.6.4
-pkgrel=9
+pkgver=2.7.2
+pkgrel=1
 pkgdesc="A simple, decentralized mesh VPN with WireGuard support"
 arch=('x86_64')
 url="https://easytier.cn/"
@@ -18,6 +18,7 @@ depends=(
 )
 makedepends=(
     'cargo'
+    'jemalloc'
     'openssl'
     'protobuf'
     'rust-bindgen'
@@ -29,38 +30,23 @@ makedepends=(
 options=("!lto") # https://gitlab.archlinux.org/archlinux/packaging/packages/pacman/-/issues/20
 source=(
     "${_pkgname}-${pkgver}.tar.gz::https://github.com/EasyTier/EasyTier/archive/refs/tags/v${pkgver}.tar.gz"
-    "0001-build-update-pnpm-config-for-v11-compatibility.patch"
-    "0002-native-tls.patch"
     "easytier.service"
+    "easytier@.service"
     "easytier.sysusers"
     "config.toml"
 )
-sha256sums=(
-    '352c0866da709415a837405a6ce4f51b8dfae27e5d5c1da1fb4d8f7338e46795'
-    '70049779ad48f5257ecf36a5c92ed92c86e1f5f9e6a74650fe716ffb98a09803'
-    '586c4f7bf14108fcad29ef302d3c6cf4d5cfb0eac7bef8b36a0f8fbbc4278d28'
-    'fcc79788a2a3c0953a2d85211347af86656428a80a8592353d17637930e861b0'
-    '3789cdd166a6bfbc942bade52ba743780ffc2d6313a61eda9fdb3f27de29067b'
-    '05518beea8b047d5e9b9adb14f26f85a91e4eea81ead7eeb4743f8978e1fd842'
-)
+sha256sums=('0c8140d17cee4ffdba84b944219fd892f8883b460b01f5d40cd11811691efdc4'
+            'fcc79788a2a3c0953a2d85211347af86656428a80a8592353d17637930e861b0'
+            'ec3e3f371ca0ada987f21a4fb62afed56e01e219308e7118427057337ee4388a'
+            '3789cdd166a6bfbc942bade52ba743780ffc2d6313a61eda9fdb3f27de29067b'
+            '05518beea8b047d5e9b9adb14f26f85a91e4eea81ead7eeb4743f8978e1fd842')
 
 prepare() {
     cd "${_pkgname}-${pkgver}"
 
-    # Fix `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH` and `ERR_PNPM_IGNORED_BUILDS` on pnpm v11.0.0+.
-    # https://github.com/EasyTier/EasyTier/pull/2322
-    patch -Np1 -i "${srcdir}/0001-build-update-pnpm-config-for-v11-compatibility.patch"
-
-    # https://github.com/NixOS/nixpkgs/pull/576942
-    patch -Np1 -i "${srcdir}/0002-native-tls.patch"
-
-    # openssl 0.9.114 add OpenSSL 4 support
-    # https://github.com/rust-openssl/rust-openssl/releases/tag/openssl-sys-v0.9.114
-    # https://github.com/rust-openssl/rust-openssl/pull/2609
-    cargo update -p openssl-sys --precise 0.9.114
-    cargo update -p openssl --precise 0.10.78
-
-    pnpm -r install --frozen-lockfile
+    pnpm install --frozen-lockfile \
+        --filter "./easytier-web/frontend" \
+        --filter "./easytier-web/frontend-lib"
 
     cargo fetch --locked --target host-tuple
 }
@@ -68,14 +54,24 @@ prepare() {
 build() {
     cd "${_pkgname}-${pkgver}"
 
-    pnpm -r --filter "./easytier-web/*" build
+    pnpm_config_verify_deps_before_run=false pnpm --dir easytier-web/frontend build
 
     # Used for dynamic linking
+    export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+    export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
     export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
     export OPENSSL_NO_VENDOR=1
     export ZSTD_SYS_USE_PKG_CONFIG=1
 
-    cargo build --frozen --release --features=embed
+    local _features=(
+        'easytier/jemalloc' # Enabled by default in upstream x86_64 Linux releases
+        'easytier/openssl-crypto' # Use system OpenSSL
+        'easytier/system-certificates' # Use system CA certificates
+        'easytier/system-proxy' # Support reading system proxy settings
+        'easytier-web/embed' # Embed web frontend dashboard
+    )
+
+    cargo build --frozen --release --features "${_features[*]}"
 
     install -d completions
 
@@ -93,6 +89,7 @@ package_easytier() {
 package_easytier-core() {
     pkgdesc+=" - Core daemon"
     depends+=(
+        'jemalloc'
         'openssl'
     )
     optdepends=(
@@ -103,6 +100,7 @@ package_easytier-core() {
 
     install -Dm644 "config.toml" -t "${pkgdir}/etc/easytier"
     install -Dm644 "easytier.service" -t "${pkgdir}/usr/lib/systemd/system"
+    install -Dm644 "easytier@.service" -t "${pkgdir}/usr/lib/systemd/system"
     install -Dm644 "easytier.sysusers" "${pkgdir}/usr/lib/sysusers.d/easytier.conf"
 
     cd "${_pkgname}-${pkgver}"
