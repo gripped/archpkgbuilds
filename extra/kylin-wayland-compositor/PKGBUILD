@@ -2,19 +2,22 @@
 
 pkgbase=kylin-wayland-compositor
 pkgname=(kylin-wayland-compositor libkywc xdg-desktop-portal-wlcom)
-pkgver=1.3.2
-pkgrel=3
+pkgver=1.3.3
+pkgrel=1
 pkgdesc="Wayland compositor and control tools for UKUI"
 arch=('x86_64')
 license=('MIT')
 url="https://gitee.com/openkylin/kylin-wayland-compositor"
-depends=('cairo' 'glib2' 'glibc' 'json-c' 'libdisplay-info' 'libdrm' 'libei'
-         'libepoxy' 'libglvnd' 'libinput' 'libjpeg-turbo' 'libpng' 'librsvg'
-         'libunwind' 'libxcb' 'libxkbcommon' 'mesa' 'openssl' 'pango' 'pixman'
-         'systemd-libs' 'wayland' 'wlroots0.20')
+depends=('cairo' 'glib2' 'glibc' 'json-c' 'libdrm' 'libei' 'libepoxy'
+         'libglvnd' 'libinput' 'libjpeg-turbo' 'libpipewire' 'libpng'
+         'librsvg' 'libunwind' 'libxcb' 'libxkbcommon' 'mesa' 'openssl'
+         'pango' 'pixman' 'systemd-libs' 'wayland' 'wlroots0.20'
+         'xcb-util-errors' 'xcb-util-wm')
 makedepends=('git' 'hwdata' 'meson' 'scdoc' 'vulkan-headers' 'wayland-protocols')
-source=("git+https://gitee.com/openkylin/kylin-wayland-compositor.git#tag=debian/$pkgver-1")
-sha512sums=('8a742f4601ab27985687e4949b8a069b3532cae932d6768f6303f08a7fc782f4fa2fed180ff02a6a295e40281928b73bf7c11ea0964dd4d34ce2baed2003ed3c')
+source=("git+https://gitee.com/openkylin/kylin-wayland-compositor.git#tag=debian/$pkgver-1"
+        'xwayland-xcb-errors-header.patch')
+sha512sums=('c73bc932487152e6723f2d57db255480a1b3411b4079d5a0eb1bbb894372a491c88c29f559c63d142b6aa24325fbc8e2d03c1e8a46c952900e096f4f40d8daa1'
+            'bfabfcb041f1d9a2be045ffb79976fd4ee564e38bce19de0f6266c8511153a7e1259dfbfbf5d23c5ffe4cb7325fcfef69045929a6d939368a1ac99e33ba6322a')
 
 _pick() {
   local p="$1" f d
@@ -35,8 +38,11 @@ prepare() {
   sed -i -e 's|/usr/bin/xdg-desktop-portal-wlcom|/usr/lib/xdg-desktop-portal-wlcom|g' \
     -e 's|/usr/libexec/xdg-desktop-portal-wlcom|/usr/lib/xdg-desktop-portal-wlcom|g' \
     portal/data/*.service
-  # Retain video-group access without making framebuffer devices world-writable.
-  sed -i 's/MODE="0666"/MODE="0660"/' data/udev-rules/90-framebuffer.rules
+  # Arch's xcb-util-errors package exports xcb-errors.pc.
+  sed -i -e "s/dependency('libxcb-errors'/dependency('xcb-errors'/" \
+    -e "s/^  'libxcb-errors':/  'xcb-errors':/" src/xwayland/meson.build
+  # Upstream's xwm header uses xcb-errors without including its header.
+  patch -Np1 -i "$srcdir/xwayland-xcb-errors-header.patch"
 
   local protocol
   for protocol in protocols/*.xml; do
@@ -87,7 +93,8 @@ package_libkywc() {
 
 package_xdg-desktop-portal-wlcom() {
   pkgdesc="xdg-desktop-portal backend for the Kylin Wayland compositor"
-  depends=('glibc' 'libkywc' 'systemd-libs' 'wayland' 'xdg-desktop-portal')
+  depends=('glibc' 'json-c' 'libei' 'libepoxy' 'libkywc' 'libpng' 'libxkbcommon'
+           'systemd-libs' 'wayland' 'xdg-desktop-portal')
   provides=('xdg-desktop-portal-impl')
 
   mv "$srcdir/xdg-desktop-portal-wlcom"/* "$pkgdir/"
