@@ -1,8 +1,8 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-niquests
-pkgver=3.21.5
-pkgrel=2
+pkgver=3.21.6
+pkgrel=1
 pkgdesc="HTTP client with synchronous and asynchronous APIs"
 arch=('any')
 url="https://github.com/jawah/niquests"
@@ -16,6 +16,7 @@ checkdepends=(
   'python-cryptography'
   'python-fastapi'
   'python-flask'
+  'python-meteorjson'
   'python-pytest'
   'python-pytest-asyncio'
   'python-pytest-httpbin'
@@ -26,7 +27,7 @@ checkdepends=(
 )
 optdepends=('python-meteorjson: faster JSON encoding and decoding')
 source=("git+https://github.com/jawah/niquests.git#tag=v$pkgver")
-sha256sums=('4c347d44fdeae2379031e9187a89e0326fb5be7da22aa9ffcbe63fa9c6df48e5')
+sha256sums=('c58d8beb50379796299306a07ed0ba8a1db456372a4dd048f255b482e75709dd')
 
 prepare() {
   cd niquests
@@ -44,9 +45,9 @@ check() {
   python -m venv --system-site-packages --without-pip test-env
   test-env/bin/python -m installer dist/*.whl
   # An unset asyncio fixture loop scope triggers a fatal deprecation warning.
-  # The Unix socket tests require a running Docker daemon at /var/run/docker.sock.
+  # Docker-backed Unix socket tests require /var/run/docker.sock.
   test-env/bin/python -m pytest -o asyncio_default_fixture_loop_scope=function \
-    --ignore=tests/test_unixsocket.py
+    -k 'not docker'
 }
 
 package() {
