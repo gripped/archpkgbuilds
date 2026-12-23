@@ -4,17 +4,17 @@
 # Contributor: Achilleas Pipinellis <axilleas at archlinux dot gr>
 
 pkgname=vale
-pkgver=3.32.0
+pkgver=3.33.1
 pkgrel=1
 pkgdesc="A markup-aware linter for prose built with speed and extensibility in mind"
 url="https://vale.sh"
 arch=('x86_64')
 license=('MIT')
 depends=('glibc' 'libgcc' 'libstdc++')
-makedepends=('go' 'zig')
+makedepends=('go' 'zig' 'binaryen')
 options=('!lto')
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/errata-ai/vale/archive/v${pkgver}.tar.gz")
-sha256sums=('a0b9b8cb49a2df1c3970b21c9a2cb9f86367bb1ba443f81bfcf908d0837479f9')
+sha256sums=('2924c5cd135ed7f385b9b43c491f6912c87a673a6873d6465eb8fbafa2ebea62')
 
 prepare(){
 	cd "${pkgname}-${pkgver}"
@@ -31,8 +31,13 @@ build() {
 	export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
 	go build -ldflags="-compressdwarf=false -linkmode external -s -w -X main.version=${pkgver}" -o build ./cmd/...
 
-	# Build grammar source modules (needed for tests, requires zig)
+	# Build grammar source modules (needed for tests, requires zig and binaryen)
 	./grammars/build.sh
+
+	# Shell completions
+	"./build/${pkgname}" completion bash > "${pkgname}.bash"
+	"./build/${pkgname}" completion zsh > "${pkgname}.zsh"
+	"./build/${pkgname}" completion fish > "${pkgname}.fish"
 }
 
 check() {
@@ -47,6 +52,11 @@ check() {
 package() {
 	cd "${pkgname}-${pkgver}"
 	install -Dm 755 "build/${pkgname}"  "${pkgdir}/usr/bin/${pkgname}"
+
+	install -Dm 644 "${pkgname}.bash" "${pkgdir}/usr/share/bash-completion/completions/${pkgname}"
+	install -Dm 644 "${pkgname}.zsh" "${pkgdir}/usr/share/zsh/site-functions/_${pkgname}"
+	install -Dm 644 "${pkgname}.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/${pkgname}.fish"
+
 	install -Dm 644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 	install -Dm 644 LICENSE   "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
