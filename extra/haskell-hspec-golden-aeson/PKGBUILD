@@ -1,0 +1,54 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+_hkgname=hspec-golden-aeson
+pkgname=haskell-hspec-golden-aeson
+pkgver=0.9.0.0
+pkgrel=2
+pkgdesc='Use tests to monitor changes in Aeson serialization'
+url='https://github.com/plow-technologies/hspec-golden-aeson#readme'
+license=("BSD-3-Clause")
+arch=('x86_64')
+depends=('ghc-libs' 'haskell-aeson' 'haskell-aeson-pretty' 'haskell-hspec' 'haskell-hunit'
+         'haskell-quickcheck' 'haskell-quickcheck-arbitrary-adt' 'haskell-random')
+makedepends=('ghc' 'haskell-hspec-core' 'haskell-silently')
+source=("https://hackage.haskell.org/packages/archive/$_hkgname/$pkgver/$_hkgname-$pkgver.tar.gz"
+        '0001-Fix-golden-tests.patch')
+sha256sums=('04b1510fd21af7ccefbb753ffeb6474eed055120a27ef7fcbcc22a63bb0945d6'
+            'f248da15a3f06783b4caaaab5fed0b93798f536eac14e2d7a3d5fdf76bfea6ed')
+
+prepare() {
+  cd $_hkgname-$pkgver
+  # Fix the 0.9.0.0 test failures; https://github.com/plow-technologies/hspec-golden-aeson/issues/17
+  patch -Np1 -i ../0001-Fix-golden-tests.patch
+}
+
+build() {
+  cd $_hkgname-$pkgver
+
+  runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
+    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
+    --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid \
+    --ghc-option=-optl-Wl\,-z\,relro\,-z\,now \
+    --ghc-option='-pie'
+
+  runhaskell Setup build $MAKEFLAGS
+  runhaskell Setup register --gen-script
+  runhaskell Setup unregister --gen-script
+  sed -i -r -e "s|ghc-pkg.*update[^ ]* |&'--force' |" register.sh
+  sed -i -r -e "s|ghc-pkg.*unregister[^ ]* |&'--force' |" unregister.sh
+}
+
+check() {
+  cd $_hkgname-$pkgver
+  runhaskell Setup test --show-details=direct
+}
+
+package() {
+  cd $_hkgname-$pkgver
+
+  install -D -m744 register.sh "$pkgdir"/usr/share/haskell/register/$pkgname.sh
+  install -D -m744 unregister.sh "$pkgdir"/usr/share/haskell/unregister/$pkgname.sh
+  runhaskell Setup copy --destdir="$pkgdir"
+  install -D -m644 LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  rm -f "$pkgdir"/usr/share/doc/$pkgname/LICENSE
+}

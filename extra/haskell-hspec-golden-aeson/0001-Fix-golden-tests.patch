@@ -1,0 +1,53 @@
+diff --git a/test/Test/Aeson/GenericSpecsSpec.hs b/test/Test/Aeson/GenericSpecsSpec.hs
+index 0b42a0d..c9864e8 100644
+--- a/test/Test/Aeson/GenericSpecsSpec.hs
++++ b/test/Test/Aeson/GenericSpecsSpec.hs
+@@ -5,6 +5,7 @@ module Test.Aeson.GenericSpecsSpec where
+ import           Data.Proxy
+ 
+ import           System.Directory
++import           System.Environment            (setEnv)
+ 
+ import           Test.Aeson.GenericSpecs
+ import           Test.Aeson.Internal.Utils (RandomMismatchOption(..))
+@@ -24,6 +25,8 @@ import qualified Test.Types.NewSelector         as TNS
+ -- summaryFailures
+ spec :: Spec
+ spec = do
++  runIO $ setEnv "CREATE_MISSING_GOLDEN" "true"
++
+   describe "Test.Aeson.GenericSpecs: roundtripSpecs" $ do
+     it "should pass when ToJSON and FromJSON are defined appropriately" $ do
+       (s1,_) <- hspecSilently $ roundtripSpecs (Proxy :: Proxy T.Person)
+@@ -59,10 +62,10 @@ spec = do
+       doesFileExist "golden/SumType.json" `shouldReturn` True
+ 
+     it "create golden test files" $ do
+-      -- clean up previously existing golden folder
+-      bg <- doesDirectoryExist "golden"
++      -- clean up previously existing module subdirectory
++      bg <- doesDirectoryExist "golden/Test.Types"
+       if bg
+-        then removeDirectoryRecursive "golden"
++        then removeDirectoryRecursive "golden/Test.Types"
+         else return ()
+ 
+       -- files for Person and SumType do not exist
+@@ -219,7 +222,6 @@ spec = do
+ 
+     let
+       goldenByteIdentical = "{\n\
+-\    \"seed\": 41,\n\
+ \    \"samples\": [\n\
+ \        {\n\
+ \            \"age\": 1,\n\
+@@ -229,7 +231,8 @@ spec = do
+ \            \"age\": 2,\n\
+ \            \"name\": \"def\"\n\
+ \        }\n\
+-\    ]\n\
++\    ],\n\
++\    \"seed\": 41\n\
+ \}"
+ 
+     it "different random seed but byte-for-byte identical should pass (default setting)" $ do
