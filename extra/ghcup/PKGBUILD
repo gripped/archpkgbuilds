@@ -1,0 +1,63 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=ghcup
+pkgver=0.2.7.1
+pkgrel=3
+pkgdesc='ghc toolchain installer'
+url='https://github.com/haskell/ghcup-hs'
+license=("LGPL-3.0-only")
+arch=('x86_64')
+depends=('ghc-libs' 'dhall' 'haskell-aeson' 'haskell-aeson-pretty' 'haskell-ansi-terminal'
+         'haskell-async' 'haskell-attoparsec' 'haskell-base16-bytestring' 'haskell-brick'
+         'haskell-bz2' 'haskell-case-insensitive' 'haskell-casing' 'haskell-conduit'
+         'haskell-conduit-extra' 'haskell-cryptohash-sha256' 'haskell-disk-free-space'
+         'haskell-either' 'haskell-file-uri' 'haskell-filepattern'
+         'haskell-indexed-traversable' 'haskell-libarchive' 'haskell-megaparsec'
+         'haskell-optics' 'haskell-optparse-applicative' 'haskell-os-release'
+         'haskell-pretty-terminal' 'haskell-regex-posix' 'haskell-resourcet' 'haskell-retry'
+         'haskell-safe' 'haskell-safe-exceptions' 'haskell-scientific' 'haskell-split'
+         'haskell-strict-base' 'haskell-tagsoup' 'haskell-temporary' 'haskell-terminal-size'
+         'haskell-th-lift' 'haskell-unix-bytestring' 'haskell-unliftio-core'
+         'haskell-unordered-containers' 'haskell-uri-bytestring' 'haskell-utf8-string'
+         'haskell-variant' 'haskell-vector' 'haskell-versions' 'haskell-vty'
+         'haskell-witherable' 'haskell-word8' 'haskell-xz' 'haskell-yaml' 'haskell-zlib')
+makedepends=('ghc' 'git' 'dhall-json' 'dhall-yaml' 'haskell-generic-arbitrary' 'haskell-hspec'
+             'haskell-hspec-discover' 'haskell-hspec-golden' 'haskell-hspec-golden-aeson'
+             'haskell-quickcheck' 'haskell-quickcheck-arbitrary-adt' 'haskell-tasty'
+             'haskell-tasty-hunit')
+source=("git+https://codeberg.org/haskell/ghcup-hs.git#tag=v$pkgver")
+sha256sums=('a77a13bdd8061a3fb655034aeac49ea7bada563aa51ff5617778efe568aa6185')
+
+build() {
+  cd ghcup-hs
+
+  runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
+    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
+    --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid \
+    --ghc-option=-optl-Wl\,-z\,relro\,-z\,now \
+    --ghc-option='-pie' \
+    -fdhall -fdhall-tests -f-internal-downloader -f-no-exe -f-strict-metadata-parsing -f-tar -ftui -f-yaml-streamly
+
+  # Parallel compilation fails while GHC loads shared libraries; serial compilation succeeds:
+  # https://github.com/haskell/ghcup-hs/issues/1306
+  runhaskell Setup build -j1
+  runhaskell Setup register --gen-script
+  runhaskell Setup unregister --gen-script
+  sed -i -r -e "s|ghc-pkg.*update[^ ]* |&'--force' |" register.sh
+  sed -i -r -e "s|ghc-pkg.*unregister[^ ]* |&'--force' |" unregister.sh
+}
+
+check() {
+  cd ghcup-hs
+  runhaskell Setup test --show-details=direct
+}
+
+package() {
+  cd ghcup-hs
+
+  install -D -m744 register.sh "$pkgdir"/usr/share/haskell/register/$pkgname.sh
+  install -D -m744 unregister.sh "$pkgdir"/usr/share/haskell/unregister/$pkgname.sh
+  runhaskell Setup copy --destdir="$pkgdir"
+  install -D -m644 LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  rm -f "$pkgdir"/usr/share/doc/$pkgname/LICENSE
+}
