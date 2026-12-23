@@ -2,14 +2,12 @@
 # Maintainer: Torsten Keßler <tpkessler@archlinux.org>
 
 pkgname=fastflowlm
-pkgver=1.0.16
+pkgver=1.0.17
 pkgrel=1
 pkgdesc='Run LLMs on AMD Ryzen AI NPUs'
 arch=('x86_64')
 url='https://www.fastflowlm.com/'
-# https://github.com/FastFlowLM/FastFlowLM/blob/main/LICENSE_RUNTIME.txt
-# https://github.com/FastFlowLM/FastFlowLM/blob/main/LICENSE_BINARY.txt
-license=('MIT AND LicenseRef-FastFlowLMProprietaryBinaryLicenseAgreement-2.0')
+license=('MIT')
 depends=(
   # 'msgpack-cxx'
   'boost-libs'
@@ -37,7 +35,7 @@ source=(
   "${pkgname}::git+https://github.com/FastFlowLM/FastFlowLM.git#tag=v${pkgver}"
   "${pkgname}-tokenizers-cpp::git+https://github.com/mlc-ai/tokenizers-cpp"
 )
-sha256sums=('0143a0a78f2e8bdaba37b2ceb34ec8ae25e82c4bbe15de40a0eb9f36ea0dedec'
+sha256sums=('fa38ee29dce20c767ec903f7033eea938ef96854e774d11a6be6d90a9556c233'
             'SKIP')
 
 prepare() {
@@ -47,6 +45,10 @@ prepare() {
   git config submodule."third_party/tokenizers-cpp".url "${srcdir}/${pkgname}"-tokenizers-cpp
 
   git -c protocol.file.allow=always submodule update --init --recursive
+
+  # Fix build with GCC 16: uses UCHAR_MAX without including <climits>
+  sed -i 's|#include <stdlib.h>|#include <climits>\n#include <stdlib.h>|' \
+    src/include/npu_utils/instr_utils/npu_cmd.hpp
 
   # rm -rf "third_party/tokenizers-cpp/msgpack"
   # sed -i "s/add_subdirectory(msgpack)//" third_party/tokenizers-cpp/CMakeLists.txt
@@ -71,9 +73,6 @@ build() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install build
-
-  install -Dm644 "$pkgname/LICENSE_RUNTIME.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE_RUNTIME.txt"
-  install -Dm644 "$pkgname/LICENSE_BINARY.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE_BINARY.txt"
 
   # Remove vendored msgpack-cxx
   rm -rvf $pkgdir/usr/include/ $pkgdir/usr/lib/cmake/
