@@ -2,14 +2,14 @@
 
 pkgbase=rebuilderd
 pkgname=(rebuilderd rebuilderd-tools)
-pkgver=0.25.0
-pkgrel=1
+pkgver=0.29.0
+pkgrel=2
 pkgdesc='Independent verification system of binary packages'
 url='https://github.com/kpcyrd/rebuilderd'
 arch=('x86_64')
 license=('GPL-3.0-or-later')
 depends=(
-  'gcc-libs'
+  'libgcc' 'libgcc_s.so'
   'glibc'
 )
 makedepends=(
@@ -23,16 +23,16 @@ makedepends=(
 options=(!lto)
 source=(${pkgname}-${pkgver}.tar.gz::https://github.com/kpcyrd/${pkgname}/archive/refs/tags/v${pkgver}.tar.gz
         https://github.com/kpcyrd/${pkgname}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz.asc)
-sha512sums=('b1cb36f3d9b416aac208a32e0c76041f04b975c9ea04c4f49f4c8a46856ecd960577e05a40d1278fa2feb326623af816a1dae1e8ad64d72745643f99101ac286'
+sha512sums=('ac347ad94bebd9f29dee9a7033a7acf42d75a114927ec21db51741aa8297d283a021f624bf54b43e732e0a2d7c67b50881296725896b4a66590eae62b421b137'
             'SKIP')
-b2sums=('d8700167849f09eb2667e198f5c91f4a910566f3b1a7100a4f835181b9aff17892d9c976665e5dc60c6bec74ac9262d673c9add3cbe62470f90cc5fd4912d2dc'
+b2sums=('adcf0fa6ef265f5e00dbf7bf896a842ef17fd668724c9f2056f0b0a98e31442b8f73c4f4ca866d6d064fcc29c354b93455fee5dec3372e27c30828276770821f'
         'SKIP')
 
 validpgpkeys=("64B13F7117D6E07D661BBCE0FE763A64F5E54FD6")
 
 prepare() {
   cd ${pkgbase}-${pkgver}
-  cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+  cargo fetch --locked --target host-tuple
 }
 
 build() {
@@ -43,7 +43,8 @@ build() {
 
 check() {
   cd ${pkgbase}-${pkgver}
-  cargo test --frozen --workspace
+  # Running web-api tests exceeds file descriptor limits on computers with many cores
+  cargo test --frozen --workspace -- --skip api::v1::
 }
 
 package_rebuilderd() {
@@ -53,6 +54,7 @@ package_rebuilderd() {
     'libsqlite3.so'
     'libzstd.so'
     'rebuilderd-tools'
+    'sh'
   )
   backup=('etc/rebuilderd.conf'
           'etc/rebuilderd-sync.conf'
