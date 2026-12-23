@@ -2,7 +2,7 @@
 
 pkgname=mirro-rs
 pkgver=0.2.3
-pkgrel=2
+pkgrel=3
 pkgdesc="An Arch Linux mirrorlist manager with a TUI"
 arch=('x86_64')
 url="https://github.com/rtkay123/mirro-rs"
@@ -35,11 +35,13 @@ package() {
   install -Dm 755 "target/release/$pkgname" -t "$pkgdir/usr/bin"
   install -Dm 644 README.md -t "$pkgdir/usr/share/doc/$pkgname"
   install -Dm 644 LICENSE-MIT -t "$pkgdir/usr/share/licenses/$pkgname"
-  out_dir=$(find target/release/build/ -wholename "*build/$pkgname*/out")
-  install -Dm644 $out_dir/completions/$pkgname.bash "$pkgdir/usr/share/bash-completion/completions/$pkgname.bash"
-  install -Dm644 $out_dir/completions/$pkgname.fish "$pkgdir/usr/share/fish/vendor_completions.d/$pkgname.fish"
-  install -Dm644 $out_dir/completions/_$pkgname "$pkgdir/usr/share/zsh/site-functions/_$pkgname"
-  install -Dm644 $out_dir/man/$pkgname.1 "$pkgdir/usr/share/man/man1/_$pkgname.1"
+  local out_dir
+  out_dir=$(find target/release/build/ -wholename "*build/$pkgname*/out" \
+    -exec test -f "{}/completions/$pkgname.bash" \; -print -quit)
+  install -Dm644 "$out_dir/completions/$pkgname.bash" "$pkgdir/usr/share/bash-completion/completions/$pkgname.bash"
+  install -Dm644 "$out_dir/completions/$pkgname.fish" "$pkgdir/usr/share/fish/vendor_completions.d/$pkgname.fish"
+  install -Dm644 "$out_dir/completions/_$pkgname" "$pkgdir/usr/share/zsh/site-functions/_$pkgname"
+  install -Dm644 "$out_dir/man/$pkgname.1" "$pkgdir/usr/share/man/man1/$pkgname.1"
   install -Dm644 systemd/mirro-rs.service "$pkgdir/usr/lib/systemd/system/mirro-rs.service"
   install -Dm644 systemd/mirro-rs.timer "$pkgdir/usr/lib/systemd/system/mirro-rs.timer"
 }
