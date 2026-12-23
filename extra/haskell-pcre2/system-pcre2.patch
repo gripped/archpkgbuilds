@@ -1,0 +1,72 @@
+diff --git a/pcre2.cabal b/pcre2.cabal
+index 277d328..dc0654e 100644
+--- a/pcre2.cabal
++++ b/pcre2.cabal
+@@ -159,43 +159,9 @@ library
+       Paths_pcre2
+   hs-source-dirs:
+       src/hs
+-  ghc-options: -W -optc=-DPCRE2_CODE_UNIT_WIDTH=8 -optc=-DPCRE2_STATIC -optc=-DSUPPORT_PCRE2_8 -optc=-Wno-incompatible-pointer-types
+-  cc-options: -DHAVE_CONFIG_H -DHAVE_INTTYPES_H -DHAVE_LIMITS_H -DHAVE_MEMMOVE_H -DHAVE_STDINT_H -DHAVE_STDLIB_H -DHAVE_STRERROR_H -DHAVE_STRING_H -DSUPPORT_UNICODE
+-  include-dirs:
+-      src/c
+-      src/c/pcre2/src
+-  c-sources:
+-      src/c/pcre2/src/pcre2_auto_possess.c
+-      src/c/pcre2/src/pcre2_chkdint.c
+-      src/c/pcre2_chartables.c
+-      src/c/pcre2/src/pcre2_compile.c
+-      src/c/pcre2/src/pcre2_compile_cgroup.c
+-      src/c/pcre2/src/pcre2_compile_class.c
+-      src/c/pcre2/src/pcre2_config.c
+-      src/c/pcre2/src/pcre2_context.c
+-      src/c/pcre2/src/pcre2_convert.c
+-      src/c/pcre2/src/pcre2_dfa_match.c
+-      src/c/pcre2/src/pcre2_error.c
+-      src/c/pcre2/src/pcre2_extuni.c
+-      src/c/pcre2/src/pcre2_find_bracket.c
+-      src/c/pcre2/src/pcre2_jit_compile.c
+-      src/c/pcre2/src/pcre2_maketables.c
+-      src/c/pcre2/src/pcre2_match.c
+-      src/c/pcre2/src/pcre2_match_data.c
+-      src/c/pcre2/src/pcre2_match_next.c
+-      src/c/pcre2/src/pcre2_newline.c
+-      src/c/pcre2/src/pcre2_ord2utf.c
+-      src/c/pcre2/src/pcre2_pattern_info.c
+-      src/c/pcre2/src/pcre2_script_run.c
+-      src/c/pcre2/src/pcre2_serialize.c
+-      src/c/pcre2/src/pcre2_string_utils.c
+-      src/c/pcre2/src/pcre2_study.c
+-      src/c/pcre2/src/pcre2_substitute.c
+-      src/c/pcre2/src/pcre2_substring.c
+-      src/c/pcre2/src/pcre2_tables.c
+-      src/c/pcre2/src/pcre2_ucd.c
+-      src/c/pcre2/src/pcre2_valid_utf.c
+-      src/c/pcre2/src/pcre2_xclass.c
++  ghc-options: -W -optc=-DPCRE2_CODE_UNIT_WIDTH=8 -optc=-Wno-incompatible-pointer-types
++  extra-libraries: pcre2-8
++  include-dirs: .
+   build-depends:
+       base >=4.9 && <5
+     , containers
+diff --git a/src/hs/Text/Regex/Pcre2/Foreign/TH.hs b/src/hs/Text/Regex/Pcre2/Foreign/TH.hs
+index a8a3dfa..5a80f10 100644
+--- a/src/hs/Text/Regex/Pcre2/Foreign/TH.hs
++++ b/src/hs/Text/Regex/Pcre2/Foreign/TH.hs
+@@ -23,7 +23,7 @@ constant typeName suffix = return [dec] where
+     For example,
+ getter "callout_block" [t| CUInt |] "version"
+     will produce
+-foreign import capi unsafe "getters.h" pcre2_callout_block_version
++foreign import capi unsafe "src/c/getters.h" pcre2_callout_block_version
+     :: Ptr Pcre2_callout_block
+     -> IO CUInt
+ -}
+@@ -31,6 +31,6 @@ getter :: String -> TypeQ -> String -> DecsQ
+ getter blockSuffix fieldTypeQ field = do
+     let blockName = mkName $ "Pcre2_" ++ blockSuffix
+     ty <- [t| Ptr $(conT blockName) -> IO $(fieldTypeQ) |]
+-    let dec = ForeignD $ ImportF CApi Unsafe "getters.h" name ty
++    let dec = ForeignD $ ImportF CApi Unsafe "src/c/getters.h" name ty
+         name = mkName $ "pcre2_" ++ blockSuffix ++ "_" ++ field
+     return [dec]
