@@ -1,0 +1,67 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+_hkgname=os-release
+pkgname=haskell-os-release
+pkgver=1.0.2.1
+pkgrel=2
+pkgdesc='/etc/os-release helpers'
+url='https://github.com/yaccz/os-release'
+license=("BSD-3-Clause")
+arch=('x86_64')
+depends=('ghc-libs' 'haskell-aeson' 'haskell-megaparsec' 'haskell-safe-exceptions'
+         'haskell-unordered-containers')
+makedepends=('ghc' 'haskell-hspec' 'haskell-hspec-megaparsec' 'haskell-pretty-simple'
+             'haskell-tasty' 'haskell-tasty-golden' 'haskell-tasty-hspec')
+source=("https://hackage.haskell.org/packages/archive/$_hkgname/$pkgver/$_hkgname-$pkgver.tar.gz"
+        'https://github.com/yaccz/os-release/commit/ceac60f5498c8db0497ca8fdd3d089ab31ffbf26.patch'
+        'https://github.com/yaccz/os-release/commit/acc7ec0783cb4f692d1e92973f5b94a8af8b0570.patch'
+        '0001-Update-red-hat-parse-errors-golden-for-pretty-simple.patch')
+sha256sums=('8333f3192927a823f49146711390cfc7e428faf5e7eb3d9fdcbd52326535ce3b'
+            '0d36de8906f5f21a8969146e476b28aa97aea75a015a163d5e62d42d47e8bf17'
+            'aed7269f2fbcd3ccc3280dca2cb47ae35f350ef40fe1af4fa75a76e824d4e299'
+            '6e7f02d75941a1b29d0ea53e434d0cc4fb228cbfd1447b67f9a3105e7e1571a4')
+
+prepare() {
+  cd $_hkgname-$pkgver
+  # Match golden tests to current unordered-containers iteration order.
+  # https://github.com/yaccz/os-release/commit/ceac60f5498c8db0497ca8fdd3d089ab31ffbf26
+  patch -Np1 -i ../ceac60f5498c8db0497ca8fdd3d089ab31ffbf26.patch
+  # Update the remaining red-hat golden test from the same upstream fix.
+  # https://github.com/yaccz/os-release/commit/acc7ec0783cb4f692d1e92973f5b94a8af8b0570
+  patch -Np1 -i ../acc7ec0783cb4f692d1e92973f5b94a8af8b0570.patch
+  # pretty-simple 4.1.4.0 renders the apostrophe as '''; PR #121 changes that.
+  # https://github.com/cdepillabout/pretty-simple/pull/121
+  patch -Np1 -i ../0001-Update-red-hat-parse-errors-golden-for-pretty-simple.patch
+}
+
+build() {
+  cd $_hkgname-$pkgver
+
+  runhaskell Setup configure -O --enable-shared --enable-debug-info --enable-executable-dynamic --disable-library-vanilla \
+    --prefix=/usr --docdir=/usr/share/doc/$pkgname --datasubdir=$pkgname --enable-tests \
+    --dynlibdir=/usr/lib --libsubdir=\$compiler/site-local/\$pkgid \
+    --ghc-option=-optl-Wl\,-z\,relro\,-z\,now \
+    --ghc-option='-pie' \
+    -f-devel
+
+  runhaskell Setup build $MAKEFLAGS
+  runhaskell Setup register --gen-script
+  runhaskell Setup unregister --gen-script
+  sed -i -r -e "s|ghc-pkg.*update[^ ]* |&'--force' |" register.sh
+  sed -i -r -e "s|ghc-pkg.*unregister[^ ]* |&'--force' |" unregister.sh
+}
+
+check() {
+  cd $_hkgname-$pkgver
+  runhaskell Setup test --show-details=direct
+}
+
+package() {
+  cd $_hkgname-$pkgver
+
+  install -D -m744 register.sh "$pkgdir"/usr/share/haskell/register/$pkgname.sh
+  install -D -m744 unregister.sh "$pkgdir"/usr/share/haskell/unregister/$pkgname.sh
+  runhaskell Setup copy --destdir="$pkgdir"
+  install -D -m644 LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  rm -f "$pkgdir"/usr/share/doc/$pkgname/LICENSE
+}
