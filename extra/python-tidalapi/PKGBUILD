@@ -4,12 +4,11 @@
 # Contributor: John Hamelink <me@johnhame.link>
 
 pkgname=python-tidalapi
-_pkgname=${pkgname#python-}
-pkgver=0.8.11
-pkgrel=2
+pkgver=0.9.0
+pkgrel=1
 pkgdesc="Unofficial API for TIDAL music streaming service"
 arch=("any")
-url="https://github.com/tamland/python-tidal"
+url="https://github.com/EbbLabs/python-tidal"
 license=("LGPL-3.0-or-later")
 depends=(
 	"python"
@@ -21,28 +20,29 @@ depends=(
 	"python-typing_extensions"
 )
 makedepends=(
+	"git"
 	"python-build"
 	"python-installer"
 	"python-poetry-core"
 )
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/EbbLabs/python-tidal/releases/download/v${pkgver}/tidalapi-${pkgver}.tar.gz")
-sha256sums=('c8dea8c382be37be12413665c8b81a516ecd6e97c0997a565f2ae1b21a2ed165')
+source=("${pkgname}-${pkgver}::git+https://github.com/EbbLabs/python-tidal.git#tag=v${pkgver}")
+sha256sums=('ad50c6b9ed099da087d9ba09b0d77fd4933a2176fa7a55aa753fed63bb644ed0')
 
 build() {
-	cd "${_pkgname}-${pkgver}"
+	cd "${pkgname}-${pkgver}"
 	python -m build --wheel --no-isolation
 }
 
 check() {
 	# Tests require an active Tidal session
 	# Just check that we can import tidalapi
-	cd "${_pkgname}-${pkgver}"
+	cd "${pkgname}-${pkgver}"
 	python -c "import tidalapi"
 }
 
 package() {
 	export PYTHONHASHSEED=0
-	cd "${_pkgname}-${pkgver}"
+	cd "${pkgname}-${pkgver}"
 	python -m installer --destdir="${pkgdir}/" dist/*.whl
 	install -Dm644 README.rst HISTORY.rst -t "${pkgdir}/usr/share/doc/${pkgname}"
 }
