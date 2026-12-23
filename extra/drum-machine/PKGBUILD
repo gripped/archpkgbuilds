@@ -1,0 +1,66 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=drum-machine
+pkgver=2.2.0
+pkgrel=1
+pkgdesc='Modern and intuitive application for creating, playing, and managing drum patterns'
+arch=(any)
+url='https://apps.gnome.org/DrumMachine/'
+license=(GPL-3.0-or-later)
+groups=(gnome-circle)
+depends=(
+  dconf
+  glib2
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  python
+  python-gobject
+  python-mido
+  python-numpy
+  python-pygame
+)
+makedepends=(
+  appstream
+  blueprint-compiler
+  git
+  meson
+)
+source=(
+  "git+https://github.com/revisto/drum-machine.git#tag=v$pkgver"
+  drum-machine-window-title.patch
+  drum-machine-dbus-activatable.patch
+)
+b2sums=(
+  f8315257c8fd3b612321a86f393f5575bb89114a5636f1057c0a444d8c5cc034f69c4e66d25d8ea29a28f9e55f73d175d9e81f054cb0124e41d919fa5e630df6
+  d31ff15a7eb408677b39220a42216c27a3e236eeb5f805859a8e8de5c6ef84924061f57afa23c6e98abff4594ed5216cc2c575daf068e14faab2299466576c95
+  74f5f43c043755fcea0c59912cdf71526f7ec02829b965e1c781eab84df7549ae647174a97dcfd4ddf481956e58f1a9521764ae6c20b17cd0b25c02169191de6
+)
+
+prepare() {
+  cd $pkgname
+
+  # Set the main window title
+  # https://github.com/Revisto/drum-machine/pull/132
+  git apply -3 ../drum-machine-window-title.patch
+
+  # Add D-Bus activation support
+  # https://github.com/Revisto/drum-machine/pull/133
+  git apply -3 ../drum-machine-dbus-activatable.patch
+}
+
+build() {
+  arch-meson $pkgname build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  python -m compileall -d /usr/share "$pkgdir/usr/share"
+  python -O -m compileall -d /usr/share "$pkgdir/usr/share"
+}
