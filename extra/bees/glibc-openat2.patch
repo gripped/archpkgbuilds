@@ -1,0 +1,44 @@
+Use glibc's openat2 wrapper when available, including its fortify support.
+Keep the syscall fallback for older glibc and other C libraries.
+
+--- a/include/crucible/openat2.h
++++ b/include/crucible/openat2.h
+@@ -3,6 +3,15 @@
+ 
+ #include <cstdlib>
+ 
++#ifdef __GLIBC__
++#if __GLIBC_PREREQ(2, 43)
++#include <fcntl.h>
++#define CRUCIBLE_HAVE_LIBC_OPENAT2 1
++#endif
++#endif
++
++#ifndef CRUCIBLE_HAVE_LIBC_OPENAT2
++
+ // Compatibility for building on old libc for new kernel
+ #include <linux/version.h>
+ 
+@@ -49,4 +58,6 @@
+ 
+ };
+ 
++#endif // CRUCIBLE_HAVE_LIBC_OPENAT2
++
+ #endif // CRUCIBLE_OPENAT2_H
+--- a/lib/openat2.cc
++++ b/lib/openat2.cc
+@@ -1,5 +1,7 @@
+ #include "crucible/openat2.h"
+ 
++#ifndef CRUCIBLE_HAVE_LIBC_OPENAT2
++
+ #include <sys/syscall.h>
+ 
+ // Compatibility for building on old libc for new kernel
+@@ -38,3 +40,5 @@
+ }
+ 
+ };
++
++#endif // CRUCIBLE_HAVE_LIBC_OPENAT2
