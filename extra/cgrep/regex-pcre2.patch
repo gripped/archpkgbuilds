@@ -1,0 +1,100 @@
+diff --git a/README.md b/README.md
+index e254f53..77a201a 100644
+--- a/README.md
++++ b/README.md
+@@ -19,7 +19,7 @@ Pattern:
+   -s --suffix             Force suffix matching
+   -e --edit               Use edit distance
+   -G --regex              Use regex matching (posix)
+-  -P --pcre               Use regex matching (pcre)
++  -P --pcre2              Use regex matching (pcre2)
+   -i --ignore-case        Ignore case distinctions
+ 
+ Context filters:
+diff --git a/cgrep.cabal b/cgrep.cabal
+index 78885df..b263e5e 100644
+--- a/cgrep.cabal
++++ b/cgrep.cabal
+@@ -104,7 +104,7 @@ Executable cgrep
+                        unordered-containers,
+                        regex-base,
+                        regex-posix,
+-                       regex-pcre,
++                       regex-pcre2,
+                        either,
+                        mtl,
+                        unix-compat,
+diff --git a/src/CGrep/Strategy/Regex.hs b/src/CGrep/Strategy/Regex.hs
+index 002f3d9..ec2ecbc 100644
+--- a/src/CGrep/Strategy/Regex.hs
++++ b/src/CGrep/Strategy/Regex.hs
+@@ -26,7 +26,7 @@ import Control.Monad.IO.Class ( MonadIO(liftIO) )
+ import Text.Regex.Base
+     ( AllTextMatches(getAllTextMatches), MatchText )
+ import Text.Regex.Posix ( (=~) )
+-import Text.Regex.PCRE ( (=~) )
++import Text.Regex.PCRE2 ( (=~) )
+ 
+ import Data.Array ( Array, elems )
+ 
+@@ -42,7 +42,7 @@ import CGrep.FileType ( FileType )
+ import CGrep.FileTypeMap ( FileTypeInfo(..), fileTypeLookup, contextFilter )
+ 
+ import Reader ( ReaderIO, Env (..) )
+-import Options ( Options(regex_pcre) )
++import Options ( Options(regex_pcre2) )
+ import Verbose ( putMsgLnVerbose )
+ 
+ import CGrep.Parser.Chunk
+@@ -71,12 +71,12 @@ search info f patterns = do
+ 
+     -- search for matching tokens
+ 
+-        (=~~~) = if regex_pcre opt then (Text.Regex.PCRE.=~) else (Text.Regex.Posix.=~)
++        (=~~~) = if regex_pcre2 opt then (Text.Regex.PCRE2.=~) else (Text.Regex.Posix.=~)
+ 
+         tokens = map (\(str, (off,_)) -> Chunk ChunkUnspec str (fromIntegral off)) $
+                     concatMap elems $ patterns >>= (\p -> elems (getAllTextMatches $ text''' =~~~ p :: (Array Int) (MatchText Text8)))
+ 
+-    putMsgLnVerbose 2 stderr $ "strategy  : running regex " <> (if regex_pcre opt then "(pcre)" else "(posix)") <> " search on " <> filename <> "..."
++    putMsgLnVerbose 2 stderr $ "strategy  : running regex " <> (if regex_pcre2 opt then "(pcre2)" else "(posix)") <> " search on " <> filename <> "..."
+     putMsgLnVerbose 3 stderr $ "---\n" <> text''' <> "\n---"
+     putMsgLnVerbose 2 stderr $ "tokens    : " <> show tokens
+ 
+diff --git a/src/CmdOptions.hs b/src/CmdOptions.hs
+index 8a0400c..e759aa1 100644
+--- a/src/CmdOptions.hs
++++ b/src/CmdOptions.hs
+@@ -46,7 +46,7 @@ options = cmdArgsMode $ Options
+           ,     suffix_match  = False       &= help "Force suffix matching" &=explicit &= name "suffix" &= name "s"
+           ,     edit_dist   = False         &= help "Use edit distance" &=explicit &= name "edit" &= name "e"
+           ,     regex_posix = False         &= help "Use regex matching (posix)" &= explicit &= name "G" &=name "regex"
+-          ,     regex_pcre = False          &= help "Use regex matching (pcre)"  &= explicit &= name "P" &=name "pcre"
++          ,     regex_pcre2 = False         &= help "Use regex matching (pcre2)" &= explicit &= name "P" &=name "pcre2"
+           ,     ignore_case = False         &= help "Ignore case distinctions"
+           ,     code = False                &= groupname "\nContext filters" &= help "Enable search in source code"     &= explicit &= name "c" &= name "code"
+           ,     comment = False             &= help "Enable search in comments"        &= explicit &= name "m" &= name "comment"
+diff --git a/src/Options.hs b/src/Options.hs
+index 5081300..52b2628 100644
+--- a/src/Options.hs
++++ b/src/Options.hs
+@@ -30,7 +30,7 @@ data Options = Options
+     ,   suffix_match        :: Bool
+     ,   edit_dist           :: Bool
+     ,   regex_posix         :: Bool
+-    ,   regex_pcre          :: Bool
++    ,   regex_pcre2         :: Bool
+     ,   ignore_case         :: Bool
+     -- Context:
+     ,   code                :: Bool
+diff --git a/src/Search.hs b/src/Search.hs
+index c4c2f38..eac6616 100644
+--- a/src/Search.hs
++++ b/src/Search.hs
+@@ -327,5 +327,5 @@ hasTokenizerOpt Options{..} =
+ 
+ 
+ isRegexp :: Options -> Bool
+-isRegexp opt = regex_posix opt || regex_pcre opt
++isRegexp opt = regex_posix opt || regex_pcre2 opt
+ {-# INLINE isRegexp #-}
