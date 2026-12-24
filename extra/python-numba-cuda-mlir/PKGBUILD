@@ -6,7 +6,7 @@ pkgver=0.7.0
 # https://github.com/NVIDIA/numba-cuda-mlir/blob/main/ci/llvm-version.env
 _llvm_commit=3cbe75b1433a90a28db068d700b7effd2de8f401
 _llvm7_tag=llvmorg-7.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Evolution of Numba-CUDA that improves upon its technical foundation and performance"
 url="https://github.com/NVIDIA/numba-cuda-mlir"
 arch=(x86_64)
@@ -81,6 +81,11 @@ build() {
   LLVM_MODERN_SRC="$srcdir"/llvm-project ci/build-llvm-modern.sh  # produces llvm-modern-install/
 
   # Build LLVM 7 shared library
+  # With GCC 16 + LTO, lifetime DSE removes the pre-constructor bitfield stores
+  # in llvm::User::operator new(size_t), so HasHungOffUses is left unset and
+  # causes User::operator delete to free a misaligned pointer
+  # (free(): invalid pointer in LLVMDisposeModule).
+  CXXFLAGS="$CXXFLAGS -fno-lifetime-dse" \
   LLVM7_SRC="$srcdir"/$_name-llvm7 ci/build-llvm7.sh  # produces llvm7-install/
 
   # Build numba-cuda-mlir
