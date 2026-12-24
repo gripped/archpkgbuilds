@@ -2,7 +2,7 @@
 
 pkgname=lazyjj
 pkgver=0.6.1
-pkgrel=1
+pkgrel=2
 pkgdesc="TUI for Jujutsu/jj"
 arch=('x86_64')
 url="https://github.com/Cretezy/lazyjj"
@@ -12,11 +12,16 @@ depends=(
 )
 makedepends=('cargo')
 checkdepends=('jujutsu')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha512sums=('8da28f94a5df06a1acc2e7ea0db406981f3017e4f66ef244db956116b1f1f404b09f4363444dfbb4434d4ff2207339b4be3e2cfafe863fb37a5c2acf5ca1fdff')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz"
+        'jujutsu-0.48-snapshots.patch')
+sha512sums=('8da28f94a5df06a1acc2e7ea0db406981f3017e4f66ef244db956116b1f1f404b09f4363444dfbb4434d4ff2207339b4be3e2cfafe863fb37a5c2acf5ca1fdff'
+            '87c4e995ef8fc1c2a18b1eba018b5af44e781323ee708cb3e9408a07b80d453c1c218882014f2fcb73cd12c48438c3c625f1fc4fdffa9432313e2fe13eaed241')
 
 prepare() {
   cd "$pkgname-$pkgver"
+  # The pinned ansi-to-tui commit is now hosted by the ratatui organization.
+  sed -i 's|github.com/Cretezy/ansi-to-tui|github.com/ratatui/ansi-to-tui|g' Cargo.toml Cargo.lock
+  patch -Np1 -i "$srcdir/jujutsu-0.48-snapshots.patch"
   cargo fetch --target "$(rustc --print host-tuple)" --locked
 }
 
