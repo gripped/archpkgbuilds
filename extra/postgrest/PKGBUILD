@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=11.0.0
-pkgrel=8
+pkgver=11.0.1
+pkgrel=3
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -25,7 +25,7 @@ makedepends=('ghc' 'git' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doct
 checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'python-pytest'
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
 source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver")
-sha512sums=('2b35b4ee5620aba7a8881ac7c9e6ee7e17077d14d569b5f9ea9a4dda0cf76491eaa0cb37c0ad75576d6184142b71bb4806a91600c2e542bc36975741dbe63445')
+sha512sums=('e8a446860bef8d4f25dda608e09e6920f29f9af9f9b10b9b1f6a2250ca4940832a1b7b2ff82bf0bf9a5cd194c242e95553b1b9c75b50ddde7aafec22fba435c7')
 
 prepare() {
     cd $pkgname
@@ -69,16 +69,19 @@ build() {
 check() {
     cd $pkgname
 
+    # 11.0.1 expects psql -U postgres and a separate non-superuser authenticator.
     eval $(pifpaf run postgresql --host 127.0.0.1)
+    createuser --superuser postgres
+    createuser postgrest_test_authenticator
     # postgresql 17 support is not yet released
-    psql -v ON_ERROR_STOP=1 -f test/spec/fixtures/load.sql || echo "Tests failed"
+    psql -v PGUSER=postgrest_test_authenticator -v ON_ERROR_STOP=1 -f test/spec/fixtures/load.sql || echo "Tests failed"
     # https://github.com/PostgREST/postgrest/issues/2865#issuecomment-1722467434
-    runhaskell Setup test --show-details=direct || echo "Tests failed"
+    PGUSER=postgrest_test_authenticator runhaskell Setup test --show-details=direct || echo "Tests failed"
     pifpaf_stop
 
     eval $(pifpaf run postgresql --host 127.0.0.1 --port 5432)
     createuser postgrest_test_authenticator
-    psql -v ON_ERROR_STOP=1 -f test/io/fixtures.sql
+    psql -v PGUSER=postgrest_test_authenticator -v ON_ERROR_STOP=1 -f test/io/fixtures.sql
     # TODO
     PATH="$PWD/dist/build/postgrest:$PATH" LD_LIBRARY_PATH="$PWD/dist/build" PGUSER=postgrest_test_authenticator PGDATABASE=postgres pytest -v test/io || echo "Tests failed"
     pifpaf_stop
