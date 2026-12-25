@@ -1,4 +1,4 @@
-From 0755efae7dde53b8690e4fb8960452888489a809 Mon Sep 17 00:00:00 2001
+From 61bdcb5850ca43d50cd580db0448d72c296b765f Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
 Date: Thu, 26 Nov 2026 13:21:04 +0100
 Subject: [PATCH] Add a setting to control background operation
@@ -14,16 +14,16 @@ configured, and closing the window exits the application.
 Also keep the application running in service mode only when
 background operation is enabled.
 ---
- ...ithub.finefindus.eyedropper.gschema.xml.in |  5 ++
- data/resources/ui/preferences.blp             |  9 +++
- data/resources/ui/window.blp                  |  1 -
- src/application.rs                            | 69 +++++++++++++++++--
- src/widgets/preferences/preferences_window.rs |  7 ++
- src/window.rs                                 |  4 ++
- 6 files changed, 88 insertions(+), 7 deletions(-)
+ ...ithub.finefindus.eyedropper.gschema.xml.in |   5 +
+ data/resources/ui/preferences.blp             |   9 +
+ data/resources/ui/window.blp                  |   1 -
+ src/application.rs                            | 181 ++++++++++++++----
+ src/widgets/preferences/preferences_window.rs |   7 +
+ src/window.rs                                 |   4 +
+ 6 files changed, 164 insertions(+), 43 deletions(-)
 
 diff --git a/data/com.github.finefindus.eyedropper.gschema.xml.in b/data/com.github.finefindus.eyedropper.gschema.xml.in
-index f16bfeac..25ddb865 100644
+index f16bfeac..8501b02c 100644
 --- a/data/com.github.finefindus.eyedropper.gschema.xml.in
 +++ b/data/com.github.finefindus.eyedropper.gschema.xml.in
 @@ -1,6 +1,11 @@
@@ -31,7 +31,7 @@ index f16bfeac..25ddb865 100644
  <schemalist>
    <schema path="/com/github/finefindus/eyedropper/" id="@app-id@" gettext-domain="@gettext-package@">
 +    <key name="run-in-background" type="b">
-+      <default>false</default>
++      <default>true</default>
 +      <summary>Run in the Background</summary>
 +      <description>Keep the application running after closing its window and enable global keyboard shortcuts.</description>
 +    </key>
@@ -39,25 +39,24 @@ index f16bfeac..25ddb865 100644
        <default>[ 'name', 'hex', 'rgb', 'hsl', 'hsv', 'cmyk' ]</default>
        <summary>Visible formats</summary>
 diff --git a/data/resources/ui/preferences.blp b/data/resources/ui/preferences.blp
-index f68c28d0..41f53a64 100644
+index f68c28d0..7dd7e6f4 100644
 --- a/data/resources/ui/preferences.blp
 +++ b/data/resources/ui/preferences.blp
-@@ -99,6 +99,15 @@ template $PreferencesWindow: Adw.PreferencesDialog {
+@@ -122,5 +122,14 @@ template $PreferencesWindow: Adw.PreferencesDialog {
+         ]
        }
      }
- 
++
 +    Adw.PreferencesGroup {
 +      title: _("Background");
 +
 +      Adw.SwitchRow run_in_background {
 +        title: _("Run in the Background");
-+        subtitle: _("Keep the application running after closing its window and enable global keyboard shortcuts");
++        subtitle: _("Allow color picking without an open window");
 +      }
 +    }
-+
-     Adw.PreferencesGroup {
-       title: _("Color Formats");
-       description: _("Customize the visible formats and in which order they are displayed");
+   }
+ }
 diff --git a/data/resources/ui/window.blp b/data/resources/ui/window.blp
 index 8d2c40a7..4dbdff02 100644
 --- a/data/resources/ui/window.blp
@@ -71,25 +70,39 @@ index 8d2c40a7..4dbdff02 100644
      child: Adw.BottomSheet edit_sheet {
        content: Adw.ToolbarView {
 diff --git a/src/application.rs b/src/application.rs
-index 3edf5a34..aa1477a6 100644
+index 091f884d..683545db 100644
 --- a/src/application.rs
 +++ b/src/application.rs
-@@ -31,6 +31,8 @@ mod imp {
+@@ -4,6 +4,7 @@ use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, ListShortcutsOption
+ 
+ use ashpd::zbus;
+ use futures::StreamExt;
++use futures::channel::oneshot;
+ use gettextrs::gettext;
+ use glib::ExitCode;
+ use tracing::{debug, info};
+@@ -30,7 +31,10 @@ mod imp {
+ 
      #[derive(Default)]
      pub struct App {
-         hold_guard: std::cell::RefCell<Option<gio::ApplicationHoldGuard>>,
-+        settings: std::cell::OnceCell<gio::Settings>,
-+        shortcuts_started: std::cell::Cell<bool>,
+-        hold_guard: std::cell::RefCell<Option<gio::ApplicationHoldGuard>>,
++        pub(super) settings: std::cell::OnceCell<gio::Settings>,
++        pub(super) hold_guard: std::cell::RefCell<Option<gio::ApplicationHoldGuard>>,
++        pub(super) shortcuts_started: std::cell::Cell<bool>,
++        pub(super) shortcuts_shutdown: std::cell::RefCell<Option<oneshot::Sender<()>>>,
      }
  
      #[glib::object_subclass]
-@@ -62,9 +64,57 @@ mod imp {
+@@ -62,10 +66,23 @@ mod imp {
              gtk::Window::set_default_icon_name(APP_ID);
  
              let app = self.obj();
+-
+-            if app.flags().contains(gio::ApplicationFlags::IS_SERVICE) {
+-                self.hold_guard.replace(Some(app.hold()));
+-            }
 +            let settings = gio::Settings::new(APP_ID);
 +            let _ = self.settings.set(settings.clone());
-+            let run_in_background = settings.boolean("run-in-background");
 +
 +            settings.connect_changed(
 +                Some("run-in-background"),
@@ -98,76 +111,52 @@ index 3edf5a34..aa1477a6 100644
 +                    app,
 +                    move |settings, _key| {
 +                        let run_in_background = settings.boolean("run-in-background");
-+                        let app = app.clone();
-+
-+                        if app.flags().contains(gio::ApplicationFlags::IS_SERVICE) {
-+                            let imp = app.imp();
-+
-+                            if run_in_background {
-+                                if imp.hold_guard.borrow().is_none() {
-+                                    imp.hold_guard.replace(Some(app.hold()));
-+                                }
-+                            } else {
-+                                imp.hold_guard.borrow_mut().take();
-+                            }
-+                        }
 +
 +                        glib::MainContext::default().spawn_local(async move {
-+                            if let Err(err) = app.request_background_access(run_in_background).await
-+                            {
-+                                tracing::error!("Failed to update background access: {err}");
-+                            }
-+                            if run_in_background && !app.imp().shortcuts_started.get() {
-+                                app.imp().shortcuts_started.set(true);
-+
-+                                if let Err(err) = app.setup_global_shortcuts().await {
-+                                    app.imp().shortcuts_started.set(false);
-+                                    tracing::error!("Failed to request global shortcuts: {err}");
-+                                }
-+                            }
++                            app.setup_background(run_in_background).await;
 +                        });
 +                    }
 +                ),
 +            );
  
-             if app.flags().contains(gio::ApplicationFlags::IS_SERVICE) {
--                self.hold_guard.replace(Some(app.hold()));
-+                if run_in_background {
-+                    if self.hold_guard.borrow().is_none() {
-+                        self.hold_guard.replace(Some(app.hold()));
-+                    }
-+                } else {
-+                    self.hold_guard.borrow_mut().take();
-+                }
-             }
- 
              let ctx = glib::MainContext::default();
-@@ -79,14 +129,21 @@ mod imp {
+             ctx.spawn_local(glib::clone!(
+@@ -79,22 +96,18 @@ mod imp {
                          tracing::error!("Failed to register host application: {err}");
                      }
  
 -                    if let Err(err) = app.request_background_access().await {
-+                    if let Err(err) = app.request_background_access(run_in_background).await {
-                         tracing::error!("Failed to request background access: {err}");
-                     }
-                     // spawn indefinitely running task
-                     futures::future::join(
-                         async {
+-                        tracing::error!("Failed to request background access: {err}");
+-                    }
+-                    // spawn indefinitely running task
+-                    futures::future::join(
+-                        async {
 -                            if let Err(err) = app.setup_global_shortcuts().await {
 -                                tracing::error!("Failed to request global shortcuts: {err}");
-+                            if run_in_background && !app.imp().shortcuts_started.get() {
-+                                app.imp().shortcuts_started.set(true);
+-                            }
+-                        },
+-                        async {
+-                            if let Err(err) = app.setup_search_provider().await {
+-                                tracing::error!("Failed to start search provider: {err}");
+-                            }
+-                        },
+-                    )
++                    let run_in_background = app
++                        .imp()
++                        .settings
++                        .get()
++                        .unwrap()
++                        .boolean("run-in-background");
 +
-+                                if let Err(err) = app.setup_global_shortcuts().await {
-+                                    app.imp().shortcuts_started.set(false);
-+                                    tracing::error!("Failed to request global shortcuts: {err}");
-+                                }
-+                            } else {
-+                                futures::future::pending::<()>().await;
-                             }
-                         },
-                         async {
-@@ -252,13 +309,13 @@ impl App {
++                    futures::future::join(app.setup_background(run_in_background), async {
++                        if let Err(err) = app.setup_search_provider().await {
++                            tracing::error!("Failed to start search provider: {err}");
++                        }
++                    })
+                     .await;
+                 }
+             ));
+@@ -252,13 +265,13 @@ impl App {
      /// Requests the system to allow the application to run in the background.
      ///
      /// This is used for receiving global shortcuts, while the app is not opened.
@@ -183,6 +172,153 @@ index 3edf5a34..aa1477a6 100644
              .dbus_activatable(false)
              .send()
              .await?
+@@ -270,6 +283,75 @@ impl App {
+         Ok(())
+     }
+ 
++    fn start_global_shortcuts(&self) {
++        let imp = self.imp();
++
++        if imp.shortcuts_started.get() {
++            return;
++        }
++
++        imp.shortcuts_started.set(true);
++
++        let (shutdown_tx, shutdown_rx) = oneshot::channel();
++        imp.shortcuts_shutdown.replace(Some(shutdown_tx));
++
++        let app = self.clone();
++
++        glib::MainContext::default().spawn_local(async move {
++            let restart = match app.setup_global_shortcuts(shutdown_rx).await {
++                Ok(restart) => restart,
++                Err(err) => {
++                    tracing::error!("Failed to request global shortcuts: {err}");
++                    false
++                }
++            };
++
++            let imp = app.imp();
++            imp.shortcuts_shutdown.borrow_mut().take();
++            imp.shortcuts_started.set(false);
++
++            // The setting may have been enabled again while the task was stopping.
++            if restart
++                && imp
++                    .settings
++                    .get()
++                    .is_some_and(|settings| settings.boolean("run-in-background"))
++            {
++                app.start_global_shortcuts();
++            }
++        });
++    }
++
++    fn stop_global_shortcuts(&self) {
++        if let Some(shutdown) = self.imp().shortcuts_shutdown.borrow_mut().take() {
++            let _ = shutdown.send(());
++        }
++    }
++
++    async fn setup_background(&self, run_in_background: bool) {
++        if self.flags().contains(gio::ApplicationFlags::IS_SERVICE) {
++            let imp = self.imp();
++
++            if run_in_background {
++                if imp.hold_guard.borrow().is_none() {
++                    imp.hold_guard.replace(Some(self.hold()));
++                }
++            } else {
++                imp.hold_guard.borrow_mut().take();
++            }
++        }
++
++        if run_in_background {
++            self.start_global_shortcuts();
++        } else {
++            self.stop_global_shortcuts();
++        }
++
++        if let Err(err) = self.request_background_access(run_in_background).await {
++            tracing::error!("Failed to request background access: {err}");
++        }
++    }
++
+     async fn setup_search_provider(&self) -> zbus::Result<SearchProvider<App>> {
+         let search_provider_path = config::OBJECT_PATH;
+         let search_provider_name = format!("{}.SearchProvider", config::APP_ID);
+@@ -285,7 +367,7 @@ impl App {
+     ///
+     /// A global shortcut can be used when the application is not focused.
+     /// Uses the [Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html).
+-    async fn setup_global_shortcuts(&self) -> ashpd::Result<()> {
++    async fn setup_global_shortcuts(&self, shutdown: oneshot::Receiver<()>) -> ashpd::Result<bool> {
+         let identifier = if let Some(root) = self
+             .active_window()
+             .and_downcast::<AppWindow>()
+@@ -324,28 +406,43 @@ impl App {
+         }
+ 
+         tracing::debug!("Listening for global shortcuts");
++
+         let mut stream = global_shortcuts.receive_activated().await?;
+-        while let Some(shortcut) = stream.next().await {
+-            if shortcut.shortcut_id() == SHORTCUT_PICK_COLOR {
+-                let window = self
+-                    .active_window()
+-                    .and_downcast::<AppWindow>()
+-                    .unwrap_or_else(|| AppWindow::new(self));
+-
+-                match window.try_pick_color().await {
+-                    Ok(()) => {
+-                        window.present();
+-                    }
+-                    Err(ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)) => {
+-                        tracing::debug!("Color picking cancelled");
+-                    }
+-                    Err(err) => {
+-                        tracing::error!("{}", err);
++
++        let listening = async {
++            while let Some(shortcut) = stream.next().await {
++                if shortcut.shortcut_id() == SHORTCUT_PICK_COLOR {
++                    let window = self
++                        .active_window()
++                        .and_downcast::<AppWindow>()
++                        .unwrap_or_else(|| AppWindow::new(self));
++
++                    match window.try_pick_color().await {
++                        Ok(()) => {
++                            window.present();
++                        }
++                        Err(ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)) => {
++                            tracing::debug!("Color picking cancelled");
++                        }
++                        Err(err) => {
++                            tracing::error!("{}", err);
++                        }
+                     }
+                 }
+             }
+-        }
+-        session.close().await
++        };
++
++        futures::pin_mut!(listening);
++        futures::pin_mut!(shutdown);
++
++        let cancelled = matches!(
++            futures::future::select(listening, shutdown).await,
++            futures::future::Either::Right(_)
++        );
++
++        session.close().await?;
++
++        Ok(cancelled)
+     }
+ }
+ 
 diff --git a/src/widgets/preferences/preferences_window.rs b/src/widgets/preferences/preferences_window.rs
 index d3e062c5..fa9e03a0 100644
 --- a/src/widgets/preferences/preferences_window.rs
@@ -216,7 +352,7 @@ index d3e062c5..fa9e03a0 100644
                  .bind("alpha-position", &*self.alpha_pos_box, "selected")
                  .build();
 diff --git a/src/window.rs b/src/window.rs
-index b2165fd4..bc6e7b26 100644
+index affce998..057f40f7 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -165,6 +165,10 @@ mod imp {
