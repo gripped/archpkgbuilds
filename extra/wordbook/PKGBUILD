@@ -1,0 +1,70 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=wordbook
+pkgver=1.0.0
+_wordnet_version=2025
+pkgrel=1
+pkgdesc='Offline English definitions dictionary application built for GNOME'
+arch=(any)
+url='https://apps.gnome.org/Wordbook/'
+license=(GPL-3.0-or-later)
+groups=(gnome-circle)
+depends=(
+  dconf
+  espeak-ng
+  glib2
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  pango
+  python
+  python-gobject
+  python-pydantic
+  python-rapidfuzz
+  python-wn
+)
+makedepends=(
+  appstream
+  blueprint-compiler
+  git
+  meson
+)
+source=(
+  "git+https://github.com/mufeedali/Wordbook.git#tag=$pkgver"
+  "https://github.com/globalwordnet/english-wordnet/releases/download/$_wordnet_version-edition/english-wordnet-$_wordnet_version-plus.xml.gz"
+  wordbook-dbus-activatable.patch
+)
+b2sums=(
+  f3f8bc865f595fa3576bb7e1db8496c331f8c64ed903de299e7b8b7a18349846c4e02cabdc7623904b8dde1e2a3a853e95a6c20e1f4bb25c681a4091bae1ba61
+  f23182190364b00ff256888cab4b31b07d5e777c615129c7b478acad5bb22fbb021fcd7bf43d99cd0abf78cae89657f859c470927dcceabed68ac54018323aec
+  1430efb33e7913d461e10855b8243afe35cfc61213128fb7efc73a21d0bd93ac2ab248d0202a6d15c7ddb937275afd067d3759ccf1de48b3a7f8efeccf1a1515
+)
+
+prepare() {
+  cd Wordbook
+
+  # Add D-Bus activation support
+  # https://github.com/mufeedali/Wordbook/pull/108
+  git apply -3 ../wordbook-dbus-activatable.patch
+
+  # Set WordNet database
+  sed -i "s/wn_version = .*/wn_version = '$_wordnet_version'/" meson.build
+  sed -i "/generate-wn-db.py/ a '--source-file', '$srcdir/english-wordnet-$_wordnet_version-plus.xml'," data/meson.build
+}
+
+build() {
+  arch-meson Wordbook build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  rm -r "$pkgdir/usr/share/wordbook/wn"
+
+  python -m compileall -d /usr/share "$pkgdir/usr/share"
+  python -O -m compileall -d /usr/share "$pkgdir/usr/share"
+}

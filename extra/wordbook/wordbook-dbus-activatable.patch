@@ -1,0 +1,56 @@
+From 8bd750a9a1069db624809659dead1a1ac99a0a84 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Wed, 23 Dec 2026 20:46:58 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/dev.mufeed.Wordbook.desktop.in.in | 1 +
+ data/dev.mufeed.Wordbook.service.in    | 3 +++
+ data/meson.build                       | 7 +++++++
+ 3 files changed, 11 insertions(+)
+ create mode 100644 data/dev.mufeed.Wordbook.service.in
+
+diff --git a/data/dev.mufeed.Wordbook.desktop.in.in b/data/dev.mufeed.Wordbook.desktop.in.in
+index 48bbdbb..6145055 100644
+--- a/data/dev.mufeed.Wordbook.desktop.in.in
++++ b/data/dev.mufeed.Wordbook.desktop.in.in
+@@ -4,6 +4,7 @@ Name=Wordbook
+ Exec=wordbook
+ Comment=Look up definitions for words
+ Terminal=false
++DBusActivatable=true
+ Type=Application
+ Icon=@app-id@
+ Categories=Dictionary;Education;GTK;
+diff --git a/data/dev.mufeed.Wordbook.service.in b/data/dev.mufeed.Wordbook.service.in
+new file mode 100644
+index 0000000..07dcaa5
+--- /dev/null
++++ b/data/dev.mufeed.Wordbook.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@APP_ID@
++Exec=@BIN@ --gapplication-service
+diff --git a/data/meson.build b/data/meson.build
+index 46ee18f..547e95a 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -80,6 +80,13 @@ conf.set('object_path', object_path)
+ search_provider_dir = join_paths(get_option('prefix'), get_option('datadir'), 'gnome-shell', 'search-providers')
+ service_dir = join_paths(get_option('prefix'), get_option('datadir'), 'dbus-1', 'services')
+ 
++configure_file(
++  input: '@0@.service.in'.format(base_id),
++  output: '@0@.service'.format(application_id),
++  configuration: conf,
++  install_dir: service_dir,
++)
++
+ configure_file(
+   input: '@0@.SearchProvider.ini'.format(base_id),
+   output: '@0@.SearchProvider.ini'.format(application_id),
