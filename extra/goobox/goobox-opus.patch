@@ -1,0 +1,327 @@
+diff --git a/data/org.gnome.Goobox.gschema.xml b/data/org.gnome.Goobox.gschema.xml
+index 2e98066..6e11e83 100644
+--- a/data/org.gnome.Goobox.gschema.xml
++++ b/data/org.gnome.Goobox.gschema.xml
+@@ -35,6 +35,7 @@
+     <value nick="flac" value="1"/>
+     <value nick="mp3" value="2"/>
+     <value nick="wave" value="3"/>
++    <value nick="opus" value="4"/>
+   </enum>
+ 
+   <schema id="org.gnome.Goobox" path="/org/gnome/goobox/">
+@@ -112,7 +113,7 @@
+     <key name="file-type" enum="org.gnome.Goobox.FileFormat">
+       <default>'ogg'</default>
+       <summary>File type</summary>
+-      <description>Possible values are: ogg, flac, mp3, wave.</description>
++      <description>Possible values are: ogg, flac, mp3, wave, opus.</description>
+     </key>
+     <key name="save-playlist" type="b">
+       <default>true</default>
+@@ -122,6 +123,10 @@
+   </schema>
+ 
+   <schema id="org.gnome.Goobox.Encoder" path="/org/gnome/goobox/encoder/" gettext-domain="goobox">
++    <key name="opus-bitrate" type="i">
++      <default>128000</default>
++      <summary>Opus bitrate</summary>
++    </key>
+     <key name="ogg-quality" type="d">
+       <default>0.5</default>
+       <summary>OGG files quality</summary>
+diff --git a/src/dlg-extract.c b/src/dlg-extract.c
+index 43de2f3..55968dd 100644
+--- a/src/dlg-extract.c
++++ b/src/dlg-extract.c
+@@ -99,6 +99,7 @@ dlg_extract_ask (GooWindow *window)
+ 	gboolean    ogg_encoder;
+ 	gboolean    flac_encoder;
+ 	gboolean    wave_encoder;
++	gboolean    opus_encoder;
+ 	DialogData *data;
+ 	int         selected;
+ 
+@@ -112,22 +113,35 @@ dlg_extract_ask (GooWindow *window)
+ 	if (encoder != NULL)
+ 		gst_object_unref (GST_OBJECT (encoder));
+ 
++	encoder = gst_element_factory_make (OPUS_ENCODER, "encoder");
++	opus_encoder = encoder != NULL;
++	if (encoder != NULL)
++		gst_object_unref (GST_OBJECT (encoder));
++	if (opus_encoder) {
++		GstElement *muxer = gst_element_factory_make ("oggmux", "muxer");
++		opus_encoder = muxer != NULL;
++		if (muxer != NULL)
++			gst_object_unref (GST_OBJECT (muxer));
++	}
++
+ 	encoder = gst_element_factory_make (WAVE_ENCODER, "encoder");
+ 	wave_encoder = encoder != NULL;
+ 	if (encoder != NULL)
+ 		gst_object_unref (GST_OBJECT (encoder));
+ 
+-	if (! ogg_encoder && ! flac_encoder && ! wave_encoder) {
++	if (! ogg_encoder && ! flac_encoder && ! wave_encoder && ! opus_encoder) {
+ 		GtkWidget *d;
+ 		char      *msg;
+ 
+ 		msg = g_strdup_printf (_("You need at least one of the following GStreamer plugins in order to extract CD tracks:\n\n"
+ 					 "\342\200\242 %s \342\206\222 Ogg Vorbis\n"
+ 					 "\342\200\242 %s \342\206\222 FLAC\n"
+-					 "\342\200\242 %s \342\206\222 Waveform PCM"),
++					 "\342\200\242 %s \342\206\222 Waveform PCM\n"
++					 "\342\200\242 %s + oggmux \342\206\222 Opus"),
+ 				       OGG_ENCODER,
+ 				       FLAC_ENCODER,
+-				       WAVE_ENCODER);
++				       WAVE_ENCODER,
++				       OPUS_ENCODER);
+ 
+ 		d = _gtk_error_dialog_new (GTK_WINDOW (window),
+ 					   GTK_DIALOG_MODAL,
+diff --git a/src/dlg-preferences.c b/src/dlg-preferences.c
+index b757f63..4e8d91b 100644
+--- a/src/dlg-preferences.c
++++ b/src/dlg-preferences.c
+@@ -143,7 +143,6 @@ set_description_label (DialogData *data,
+ 
+ 	text = g_markup_printf_escaped ("<small><i>%s</i></small>", label_text);
+ 	gtk_label_set_markup (GTK_LABEL (GET_WIDGET (widget_name)), text);
+-
+ 	g_free (text);
+ }
+ 
+@@ -165,7 +164,7 @@ dlg_preferences (GooWindow *window)
+ 	char            *destination = NULL;
+ 	GooFileFormat    file_format;
+ 	GstElement      *encoder;
+-	gboolean         ogg_encoder, flac_encoder, mp3_encoder, wave_encoder;
++	gboolean         ogg_encoder, flac_encoder, mp3_encoder, wave_encoder, opus_encoder;
+ 	gboolean         find_first_available;
+ 	GtkTreeIter      iter;
+         GtkCellRenderer *renderer;
+@@ -298,11 +297,30 @@ dlg_preferences (GooWindow *window)
+ 	if (encoder != NULL)
+ 		gst_object_unref (GST_OBJECT (encoder));
+ 
++	/* opus */
++
++	encoder = gst_element_factory_make (OPUS_ENCODER, "encoder");
++	opus_encoder = encoder != NULL;
++	if (encoder != NULL)
++		gst_object_unref (GST_OBJECT (encoder));
++	if (opus_encoder) {
++		GstElement *muxer = gst_element_factory_make ("oggmux", "muxer");
++		opus_encoder = muxer != NULL;
++		if (muxer != NULL)
++			gst_object_unref (GST_OBJECT (muxer));
++	}
++	gtk_list_store_append (GTK_LIST_STORE (data->filetype_model), &iter);
++	gtk_list_store_set (GTK_LIST_STORE (data->filetype_model), &iter,
++	                    TEXT_COLUMN, _("Opus"),
++	                    DATA_COLUMN, GOO_FILE_FORMAT_OPUS,
++	                    PRESENT_COLUMN, opus_encoder, -1);
++
+ 	file_format = g_settings_get_enum (data->settings_ripper, PREF_RIPPER_FILETYPE);
+ 	find_first_available = (((file_format == GOO_FILE_FORMAT_OGG) && ! ogg_encoder)
+ 				|| ((file_format == GOO_FILE_FORMAT_FLAC) && ! flac_encoder)
+ 				|| ((file_format == GOO_FILE_FORMAT_MP3) && ! mp3_encoder)
+-				|| ((file_format == GOO_FILE_FORMAT_WAVE) && ! wave_encoder));
++				|| ((file_format == GOO_FILE_FORMAT_WAVE) && ! wave_encoder)
++				|| ((file_format == GOO_FILE_FORMAT_OPUS) && ! opus_encoder));
+ 
+ 	if (find_first_available) {
+ 		if (ogg_encoder)
+@@ -313,6 +331,8 @@ dlg_preferences (GooWindow *window)
+ 			file_format = GOO_FILE_FORMAT_MP3;
+ 		else if (wave_encoder)
+ 			file_format = GOO_FILE_FORMAT_WAVE;
++		else if (opus_encoder)
++			file_format = GOO_FILE_FORMAT_OPUS;
+ 	}
+ 
+ 	gtk_combo_box_set_active (GTK_COMBO_BOX (data->filetype_combobox), file_format);
+@@ -324,6 +344,7 @@ dlg_preferences (GooWindow *window)
+ 	set_description_label (data, "flac_description_label", _(FLAC_DESCRIPTION));
+ 	set_description_label (data, "mp3_description_label", _(MP3_DESCRIPTION));
+ 	set_description_label (data, "wave_description_label", _(WAVE_DESCRIPTION));
++	set_description_label (data, "opus_description_label", _(OPUS_DESCRIPTION));
+ 
+ 	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (GET_WIDGET ("save_playlist_checkbutton")), g_settings_get_boolean (data->settings_ripper, PREF_RIPPER_SAVE_PLAYLIST));
+ 	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (GET_WIDGET ("autoplay_checkbutton")), g_settings_get_boolean (data->settings_general, PREF_GENERAL_AUTOPLAY));
+@@ -405,6 +426,9 @@ format_dialog_ok_button_clicked (FormatDialogData *data)
+ 	case GOO_FILE_FORMAT_MP3:
+ 		g_settings_set_int (data->settings_encoder, PREF_ENCODER_MP3_QUALITY, mp3_quality[data->value]);
+ 		break;
++	case GOO_FILE_FORMAT_OPUS:
++		g_settings_set_int (data->settings_encoder, PREF_ENCODER_OPUS_BITRATE, 64000 + data->value * 16000);
++		break;
+ 	default:
+ 		break;
+ 	}
+@@ -451,6 +475,10 @@ get_current_value (FormatDialogData *data,
+ 		value = g_settings_get_int (data->settings_encoder, PREF_ENCODER_MP3_QUALITY);
+ 		index = find_index (mp3_quality, value);
+ 		break;
++	case GOO_FILE_FORMAT_OPUS:
++		value = g_settings_get_int (data->settings_encoder, PREF_ENCODER_OPUS_BITRATE);
++		index = CLAMP ((value - 64000) / 16000, 0, 12);
++		break;
+ 	default:
+ 		break;
+ 	}
+@@ -509,6 +537,17 @@ dlg_format (DialogData    *preferences_data,
+ 		gtk_label_set_markup (GTK_LABEL (GET_WIDGET ("bigger_value_label")), text);
+ 		g_free (text);
+ 	}
++	else if (format == GOO_FILE_FORMAT_OPUS) {
++		gtk_adjustment_set_upper (GTK_ADJUSTMENT (GET_WIDGET ("quality_adjustment")), 13.0);
++
++		text = g_strdup_printf ("<small><i>%s</i></small>", _("Smaller size"));
++		gtk_label_set_markup (GTK_LABEL (GET_WIDGET ("smaller_value_label")), text);
++		g_free (text);
++
++		text = g_strdup_printf ("<small><i>%s</i></small>", _("Higher quality"));
++		gtk_label_set_markup (GTK_LABEL (GET_WIDGET ("bigger_value_label")), text);
++		g_free (text);
++	}
+ 	else if ((format == GOO_FILE_FORMAT_OGG) || (format == GOO_FILE_FORMAT_MP3)) {
+ 		gtk_adjustment_set_upper (GTK_ADJUSTMENT (GET_WIDGET ("quality_adjustment")), 10.0);
+ 
+@@ -534,6 +573,9 @@ dlg_format (DialogData    *preferences_data,
+ 	case GOO_FILE_FORMAT_MP3:
+ 		text = g_strdup_printf ("<big><b>%s</b></big>", _("MP3"));
+ 		break;
++	case GOO_FILE_FORMAT_OPUS:
++		text = g_strdup_printf ("<big><b>%s</b></big>", _("Opus"));
++		break;
+ 	default:
+ 		text = g_strdup ("");
+ 		break;
+@@ -546,6 +588,9 @@ dlg_format (DialogData    *preferences_data,
+ 	case GOO_FILE_FORMAT_MP3:
+ 		text = _("Quality:");
+ 		break;
++	case GOO_FILE_FORMAT_OPUS:
++		text = _("Quality:");
++		break;
+ 	case GOO_FILE_FORMAT_FLAC:
+ 		text = _("Compression level:");
+ 		break;
+@@ -568,6 +613,9 @@ dlg_format (DialogData    *preferences_data,
+ 	case GOO_FILE_FORMAT_WAVE:
+ 		text = _(WAVE_DESCRIPTION);
+ 		break;
++	case GOO_FILE_FORMAT_OPUS:
++		text = _(OPUS_DESCRIPTION);
++		break;
+ 	default:
+ 		text = "";
+ 		break;
+diff --git a/src/dlg-ripper.c b/src/dlg-ripper.c
+index e6cf49c..00a5891 100644
+--- a/src/dlg-ripper.c
++++ b/src/dlg-ripper.c
+@@ -272,6 +272,15 @@ create_pipeline (DialogData *data)
+ 		data->container = gst_element_factory_make ("oggmux", "container");
+ 		break;
+ 
++	case GOO_FILE_FORMAT_OPUS:
++		data->ext = "opus";
++		data->encoder = gst_element_factory_make (OPUS_ENCODER, "encoder");
++		g_object_set (data->encoder,
++			      "bitrate", g_settings_get_int (data->settings_encoder, PREF_ENCODER_OPUS_BITRATE),
++			      NULL);
++		data->container = gst_element_factory_make ("oggmux", "container");
++		break;
++
+ 	case GOO_FILE_FORMAT_FLAC:
+ 		data->ext = "flac";
+ 		data->encoder = gst_element_factory_make (FLAC_ENCODER, "encoder");
+diff --git a/src/preferences.h b/src/preferences.h
+index e66c0b2..498385a 100644
+--- a/src/preferences.h
++++ b/src/preferences.h
+@@ -51,6 +51,7 @@
+ #define PREF_RIPPER_SAVE_PLAYLIST     "save-playlist"
+ 
+ #define PREF_ENCODER_OGG_QUALITY      "ogg-quality"
++#define PREF_ENCODER_OPUS_BITRATE     "opus-bitrate"
+ #define PREF_ENCODER_FLAC_COMPRESSION "flac-compression"
+ #define PREF_ENCODER_MP3_QUALITY      "mp3-quality"
+ 
+diff --git a/src/typedefs.h b/src/typedefs.h
+index 3233ea3..cf9fb7e 100644
+--- a/src/typedefs.h
++++ b/src/typedefs.h
+@@ -26,11 +26,13 @@
+ #include <glib-object.h>
+ 
+ #define OGG_ENCODER "vorbisenc"
++#define OPUS_ENCODER "opusenc"
+ #define FLAC_ENCODER "flacenc"
+ #define MP3_ENCODER "lamemp3enc"
+ #define WAVE_ENCODER "wavenc"
+ 
+ #define OGG_DESCRIPTION N_("Vorbis is an open source, lossy audio codec with high quality output at a lower file size than MP3.")
++#define OPUS_DESCRIPTION N_("Opus is an open source, lossy audio codec designed for high quality audio at low bitrates.")
+ #define FLAC_DESCRIPTION N_("FLAC is an open source codec that compresses but does not degrade audio quality.")
+ #define MP3_DESCRIPTION N_("MP3 is a patented lossy audio codec, supported by most digital audio players.")
+ #define WAVE_DESCRIPTION N_("WAV+PCM is a lossless format that holds uncompressed audio.")
+@@ -41,7 +43,8 @@ typedef enum {
+ 	GOO_FILE_FORMAT_OGG,
+ 	GOO_FILE_FORMAT_FLAC,
+ 	GOO_FILE_FORMAT_MP3,
+-	GOO_FILE_FORMAT_WAVE
++	GOO_FILE_FORMAT_WAVE,
++	GOO_FILE_FORMAT_OPUS
+ } GooFileFormat;
+ 
+ 
+diff --git a/src/ui/preferences.ui b/src/ui/preferences.ui
+index 2a41668..a14cc45 100644
+--- a/src/ui/preferences.ui
++++ b/src/ui/preferences.ui
+@@ -355,6 +355,40 @@
+                             <property name="tab_fill">False</property>
+                           </packing>
+                         </child>
++                        <child>
++                          <object class="GtkVBox" id="vbox_opus">
++                            <property name="visible">True</property>
++                            <property name="can_focus">False</property>
++                            <property name="spacing">24</property>
++                            <child>
++                              <object class="GtkLabel" id="opus_description_label">
++                                <property name="visible">True</property>
++                                <property name="can_focus">False</property>
++                                <property name="wrap">True</property>
++                                <property name="max_width_chars">50</property>
++                                <property name="xalign">0</property>
++                              </object>
++                              <packing>
++                                <property name="expand">False</property>
++                                <property name="fill">False</property>
++                                <property name="position">0</property>
++                              </packing>
++                            </child>
++                          </object>
++                          <packing>
++                            <property name="position">4</property>
++                          </packing>
++                        </child>
++                        <child type="tab">
++                          <object class="GtkLabel" id="label_opus">
++                            <property name="visible">True</property>
++                            <property name="can_focus">False</property>
++                          </object>
++                          <packing>
++                            <property name="position">4</property>
++                            <property name="tab_fill">False</property>
++                          </packing>
++                        </child>
+                       </object>
+                       <packing>
+                         <property name="left_attach">1</property>
