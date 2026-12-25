@@ -1,0 +1,67 @@
+From 67d5d7c3e914a68dd4a26500bcf539d7e8a3fd76 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Thu, 24 Dec 2026 05:18:31 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/io.github.sepehr_rs.Sudoku.desktop.in |  1 +
+ data/io.github.sepehr_rs.Sudoku.service.in |  3 +++
+ data/meson.build                           | 10 +++++++++-
+ meson.build                                |  1 +
+ 4 files changed, 14 insertions(+), 1 deletion(-)
+ create mode 100644 data/io.github.sepehr_rs.Sudoku.service.in
+
+diff --git a/data/io.github.sepehr_rs.Sudoku.desktop.in b/data/io.github.sepehr_rs.Sudoku.desktop.in
+index e199db31..db066e29 100644
+--- a/data/io.github.sepehr_rs.Sudoku.desktop.in
++++ b/data/io.github.sepehr_rs.Sudoku.desktop.in
+@@ -7,3 +7,4 @@ Terminal=false
+ Type=Application
+ Categories=GTK;Game;LogicGame;
+ StartupNotify=true
++DBusActivatable=true
+diff --git a/data/io.github.sepehr_rs.Sudoku.service.in b/data/io.github.sepehr_rs.Sudoku.service.in
+new file mode 100644
+index 00000000..7b8d6891
+--- /dev/null
++++ b/data/io.github.sepehr_rs.Sudoku.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=io.github.sepehr_rs.Sudoku
++Exec=@bindir@/sudokugame --gapplication-service
+diff --git a/data/meson.build b/data/meson.build
+index c9117620..0c23e72f 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -47,4 +47,12 @@ if compile_schemas.found()
+        args: ['--strict', '--dry-run', meson.current_source_dir()])
+ endif
+ 
+-subdir('icons')
+\ No newline at end of file
++configure_file(
++          input: 'io.github.sepehr_rs.Sudoku.service.in',
++         output: 'io.github.sepehr_rs.Sudoku.service',
++  configuration: conf,
++        install: true,
++    install_dir: join_paths(get_option('datadir'), 'dbus-1', 'services'),
++)
++
++subdir('icons')
+diff --git a/meson.build b/meson.build
+index 3928e63b..e5ba2146 100644
+--- a/meson.build
++++ b/meson.build
+@@ -14,6 +14,7 @@ moduledir = join_paths(pkgdatadir, 'sudokugame')
+ conf = configuration_data()
+ conf.set('PYTHON', python.find_installation('python3').full_path())
+ conf.set('VERSION', meson.project_version())
++conf.set('bindir', join_paths(get_option('prefix'), get_option('bindir')))
+ conf.set('localedir', join_paths(get_option('prefix'), get_option('localedir')))
+ conf.set('pkgdatadir', pkgdatadir)
+ 
