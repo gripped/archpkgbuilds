@@ -1,0 +1,39 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=python-wn
+pkgver=1.1.1
+pkgrel=1
+pkgdesc='Modern, interlingual WordNet interface for Python'
+arch=(any)
+url='https://github.com/goodmami/wn'
+license=(MIT)
+depends=(
+  python
+  python-httpx
+)
+makedepends=(
+  git
+  python-build
+  python-hatchling
+  python-installer
+  python-sphinx-copybutton
+  python-sphinx-furo
+  python-wheel
+)
+source=("git+https://github.com/goodmami/wn.git#tag=v$pkgver")
+b2sums=(47f8cd7d5d281b00a918a0c93aebde97dafd194a9f81441612419ecb8dc65e9a9e5ac67728a8a4625a5e7c46245a0b1f84cda8d1f3536dabc4f7362c8f8e8116)
+
+build() {
+  cd wn
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd wn
+  python -m installer --destdir="$pkgdir" dist/*.whl
+
+  python -m sphinx -b html docs "$pkgdir/usr/share/doc/$pkgname/html"
+  rm -r "$pkgdir/usr/share/doc/$pkgname/html/.doctrees"
+
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}
