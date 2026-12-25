@@ -1,0 +1,40 @@
+# Maintainer: David Runge <dvzrv@archlinux.org>
+
+pkgname=pgp-dump
+_name=cli
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Shows what is inside OpenPGP data: keys, signatures and messages, armored or not"
+arch=(x86_64)
+url="https://github.com/rpgp/cli"
+license=('Apache-2.0 OR MIT')
+depends=(
+  glibc
+  libgcc
+)
+makedepends=(rust)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgname-v$pkgver.tar.gz")
+sha512sums=('8a09acba9d4e2c51fdc2bf11235dad98a9dc3c4c1106928583242a7a56eb976eafb5b72134b171d2e9623af8896a1121ef44ae998e50a0a388975a7ee88cf2b8')
+b2sums=('6b9a0aecea3217532ad3a48909d7566ee44c367b4b4a1e504838400f2c52bcf3796e54429babfc75aa29637771a30690e2e3132bed95c8ed6a7cc0ec7da7e0e2')
+
+prepare() {
+  cd "$_name-$pkgname-v$pkgver"
+  cargo fetch --locked --target host-tuple
+}
+
+build() {
+  cd "$_name-$pkgname-v$pkgver"
+  cargo build --frozen --release --package $pkgname
+}
+
+check() {
+  cd "$_name-$pkgname-v$pkgver"
+  cargo test --frozen --package $pkgname
+}
+
+package() {
+  cd "$_name-$pkgname-v$pkgver"
+  install -vDm 755 target/release/$pkgname -t "$pkgdir/usr/bin/"
+  install -vDm 644 $pkgname/README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  install -vDm 644 LICENSE* -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
