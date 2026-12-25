@@ -1,7 +1,7 @@
 # Maintainer: Jan Alexander Steffens (heftig) <heftig@archlinux.org>
 
 pkgbase=linux-zen
-pkgver=7.3.9.zen1
+pkgver=7.3.10.zen1
 pkgrel=1
 pkgdesc='Linux ZEN'
 url='https://github.com/zen-kernel/zen-kernel'
@@ -53,16 +53,16 @@ validpgpkeys=(
   647F28654894E3BD457199BE38DBBDC86092693E  # Greg Kroah-Hartman
   83BC8889351B5DEBBB68416EB8AC08600F108CDF  # Jan Alexander Steffens (heftig)
 )
-b2sums=('bbf6ef24a9c9b334dc8d2c8cbc58c804ba03a1dd925de5d8c23e9e7cc40d48496269da3b668b8e2be6d9ea92100d55e14c5feaa5ef81b4da6ff2cf6c9630a324'
+b2sums=('85a6e43a858680c26554ec38459a12e7d87baa6c0c2a8e91e3ea596ec0b5f763ef54812702cb25b5f46284c5060f5e3c927068c974d8fdf0c2ccac9b55033b68'
         'SKIP'
-        'd0acfe0edd6a8fe7bc1b3c6900afaf72cbfb752b90d7678e1059c116e267fa96300ebdfa26718a4ea648a6b7b84d2c803f7a3f3de5d090b33d5aff2f77515d25'
+        '1dba8f63e30835b097d29102712a9c2988280351a86e11c8e5294e593f7cd12a15c6337b8eddab755c0be7f9f92eaccce7c285d3ec9368a6484e6942bf7e8069'
         'SKIP')
-b2sums_x86_64=('4260c8daba25980c313987d7aa1bd323227033ee129decf990de5db1c8fb27b4dc373da0b418f4efe5f1ea4a29d3c9022cf6a929f24f897a7265e719272abe93')
+b2sums_x86_64=('0c1eacf60030ac87de9956c7b57004042ae0964dc70f36d0f324f5741f6e96f10bace602ebcad36a10aa9fc99c3f1619881ca0f075c7038a65f1d0912b18e305')
 
 # https://www.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc
-sha256sums=('0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae'
+sha256sums=('42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1'
             'SKIP'
-            '25b1530468a4a65fb3523863ab15aead956f847bf89bf49a3dcc4bcacbce804e'
+            '78749debfb1cb10de66374a2ae52296402414068c8ab241d503ba162ab37f7e1'
             'SKIP')
 
 export KBUILD_BUILD_HOST=archlinux
