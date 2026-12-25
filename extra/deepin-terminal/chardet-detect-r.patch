@@ -1,0 +1,45 @@
+--- a/src/terminalwidget/dencodingdetector.h
++++ b/src/terminalwidget/dencodingdetector.h
+@@ -22,7 +22,7 @@
+ {
+ public:
+     /** chardet1 识别文本编码 */
+-    static int detectTextCoding(const char *data, QString &encoding, float &confidence);
++    static int detectTextCoding(const char *data, size_t length, QString &encoding, float &confidence);
+ 
+     /** uchardet 识别文件编码 */
+     static QByteArray detectWithUchardet(const QString &filePath);
+--- a/src/terminalwidget/dencodingdetector.cpp
++++ b/src/terminalwidget/dencodingdetector.cpp
+@@ -50,7 +50,8 @@
+ 
+ // ---- chardet1 ----
+ 
+-int DEncodingDetector::detectTextCoding(const char *data, QString &encoding, float &confidence)
++int DEncodingDetector::detectTextCoding(const char *data, size_t length,
++                                        QString &encoding, float &confidence)
+ {
+     DetectObj *object = detect_obj_init();
+     if (object == nullptr) {
+@@ -59,9 +60,10 @@
+     }
+ 
+ #ifndef CHARDET_BINARY_SAFE
++    Q_UNUSED(length);
+     const int ret = detect(data, &object);
+ #else
+-    const int ret = detect_r(data, &object);
++    const int ret = detect_r(data, length, &object);
+ #endif
+ 
+     if (ret == CHARDET_SUCCESS) {
+@@ -207,7 +209,8 @@
+     QByteArray candidate = sample;
+     int retry = 10;
+     while (confidence < kMinConfidence && candidate.size() > 64 && retry-- > 0) {
+-        detectTextCoding(candidate.constData(), chardetEncoding, confidence);
++        detectTextCoding(candidate.constData(), static_cast<size_t>(candidate.size()),
++                         chardetEncoding, confidence);
+         if (!chardetEncoding.isEmpty() && confidence >= kMinConfidence)
+             break;
+         candidate = candidate.left(candidate.size() * 2 / 3);
