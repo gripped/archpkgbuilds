@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=qt6-quickcontrols-nemo
-pkgver=6.6.1
+pkgver=6.6.2
 pkgrel=1
 pkgdesc="Qt 6 QML components for Nemomobile"
 arch=('x86_64')
@@ -11,20 +11,12 @@ depends=('mlite' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'ttf-opensans')
 makedepends=('cmake' 'git' 'qt6-shadertools' 'qt6-tools')
 checkdepends=('nemo-theme-glacier' 'xorg-server-xvfb')
 source=("git+https://github.com/nemomobile-ux/qtquickcontrols-nemo.git#tag=$pkgver")
-sha512sums=('a72fcac57a15cac4706089190c8d21d9b445458a103504c3ad2a8a7f9d8ca2dd7827137a0fefbd3b45d9f9c49b55695c0d665840376da4ab4bd6cf7d05f9e6b0')
+sha512sums=('3de64858e5e415fbc9629e762fc2a0e04af1a3c6920664295924ff9558c4001a35bc03db26cc9d2534aac55acfacb9b09cf9c5ec2d47bb4f43203d46d8baad97')
 
 prepare() {
   cd qtquickcontrols-nemo
   # Load the controls module so GlacierRoller can resolve InverseMouseArea.
   sed -i '/^import Nemo$/a import Nemo.Controls' src/controls/qml/GlacierRoller.qml
-  # Use the absolute resource path for the bundled fallback icon.
-  sed -i 's|"images/listview-icon-template-s.svg"|"qrc:///images/listview-icon-template-s.svg"|' src/controls/qml/ListViewItemWithActions.qml
-  # Keep the indicator usable before a StackView is assigned.
-  sed -i 's/target: stackView$/target: stackView || null/' src/controls/qml/HeaderToolsIndicator.qml
-  # Remove the expected-failure marker because the StackView binding is fixed above.
-  sed -i '/QEXPECT_FAIL.*stackView is undefined outside an ApplicationWindow/d' tests/ut_qmlHeaderToolsIndicator/ut_qmlheadertoolsindicator.cpp
-  # Remove the expected-failure marker because the bundled icon path is fixed above.
-  sed -i '\|QEXPECT_FAIL.*listview-icon-template-s.svg is in qrc:/images/images/|d' tests/ut_qmlListViewItemWithActions/ut_qmllistviewitemwithactions.cpp
   # QmlTest shows the window without activating it; request activation before sending keys.
   sed -i '/QVERIFY(QTest::qWaitForWindowActive(test));/i\    test->requestActivate();' tests/ut_qmlListView/ut_qmllistview.cpp
 }
@@ -37,9 +29,8 @@ build() {
 
 check() {
   cd qtquickcontrols-nemo
-  # ut_coretheme expects a missing font path to be retained.
   # ut_qmlerrorstackpage needs applicationWindow and pageStack context.
-  xvfb-run -a ctest --output-on-failure -E 'ut_coretheme|ut_qmlerrorstackpage'
+  xvfb-run -a ctest --output-on-failure -E 'ut_qmlerrorstackpage'
 }
 
 package() {
