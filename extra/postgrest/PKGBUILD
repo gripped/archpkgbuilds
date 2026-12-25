@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=11.0.1
-pkgrel=3
+pkgver=11.1.0
+pkgrel=2
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -11,7 +11,7 @@ arch=('x86_64')
 depends=('ghc-libs' 'haskell-http' 'haskell-ranged-sets' 'haskell-aeson' 'haskell-auto-update'
          'haskell-base64-bytestring' 'haskell-case-insensitive' 'haskell-cassava'
          'haskell-configurator-pg' 'haskell-contravariant-extras' 'haskell-cookie' 'haskell-either'
-         'haskell-fuzzyset' 'haskell-gitrev' 'haskell-hasql' 'haskell-hasql-dynamic-statements'
+         'haskell-extra' 'haskell-fuzzyset' 'haskell-gitrev' 'haskell-hasql' 'haskell-hasql-dynamic-statements'
          'haskell-hasql-notifications' 'haskell-hasql-pool' 'haskell-hasql-transaction'
          'haskell-heredoc' 'haskell-http-types' 'haskell-insert-ordered-containers'
          'haskell-interpolatedstring-perl6' 'haskell-jose' 'haskell-lens' 'haskell-lens-aeson'
@@ -24,8 +24,12 @@ makedepends=('ghc' 'git' 'uusi' 'haskell-aeson-qq' 'haskell-async' 'haskell-doct
              'haskell-pretty-simple' 'haskell-transformers-base')
 checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'python-pytest'
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
-source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver")
-sha512sums=('e8a446860bef8d4f25dda608e09e6920f29f9af9f9b10b9b1f6a2250ca4940832a1b7b2ff82bf0bf9a5cd194c242e95553b1b9c75b50ddde7aafec22fba435c7')
+source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver"
+        "postgrest-hasql-pool-1.patch"
+        "postgrest-pg17.patch")
+sha512sums=('a216d4298044497ce939442dd73aa09dac18f5f49eec390b9566db0e6f650f42e121c6f2099da5d00d1d048132e6657d833ac8a4ac130037098c475b5ec62655'
+            '08564aee7e935acb5540ec83d5295adcbf347e0c3fcd4340c20aba72cd24f6e733d1ab4fd0a0d1b8a5634dc4db0dff942ac57397c65aeb1cb19c53f6e6ea4c99'
+            '304df30f9f2d25c0d24c06d927645302d584bb5e8a74b0d1482b1e7faf51347d50037c58047affb59b9a017091e248e06329e86168bb7d49e14fe6d430f24f8d')
 
 prepare() {
     cd $pkgname
@@ -37,7 +41,14 @@ prepare() {
              s/Fuzzy\.getOne (\w+) (.*)/snd <$> Fuzzy.findOne \2 \1/
              s/Fuzzy\.get (\w+) (\w+)/Fuzzy.find \2 \1/
              s/<\$> snd <\$> Fuzzy/. snd <$> Fuzzy/' src/PostgREST/Error.hs
+    # hasql-pool 1.0 replaced positional acquire arguments with a settings builder.
     patch -Np1 < "$startdir/postgrest-hasql-pool-1.patch"
+    # PostgreSQL 17+ test compatibility:
+    # https://github.com/PostgREST/postgrest/commit/48aabeb473e0c81a5542210f1871548265a2188b
+    patch -Np1 < "$startdir/postgrest-pg17.patch"
+    # aeson parser errors vary across versions; normalize them to a generic JSON error.
+    # https://github.com/PostgREST/postgrest/pull/3090
+    git cherry-pick -n 0ac4d0d0a99eb25ab8fdb3323dd43b46845cee1e
     # jose 0.12 generalizes JWT headers, so select the standard signed JWT type.
     # https://github.com/frasertweedale/hs-jose/blob/v0.12/CHANGELOG.md
     sed -i -e '/{-# LANGUAGE RecordWildCards #-}/a {-# LANGUAGE TypeApplications #-}' \
@@ -73,17 +84,18 @@ check() {
     eval $(pifpaf run postgresql --host 127.0.0.1)
     createuser --superuser postgres
     createuser postgrest_test_authenticator
-    # postgresql 17 support is not yet released
-    psql -v PGUSER=postgrest_test_authenticator -v ON_ERROR_STOP=1 -f test/spec/fixtures/load.sql || echo "Tests failed"
+    psql -v PGUSER=postgrest_test_authenticator -v ON_ERROR_STOP=1 -f test/spec/fixtures/load.sql
     # https://github.com/PostgREST/postgrest/issues/2865#issuecomment-1722467434
-    PGUSER=postgrest_test_authenticator runhaskell Setup test --show-details=direct || echo "Tests failed"
+    PGUSER=postgrest_test_authenticator runhaskell Setup test --show-details=direct
     pifpaf_stop
 
     eval $(pifpaf run postgresql --host 127.0.0.1 --port 5432)
+    # Match upstream test harness: force password auth for some_protected_user.
+    sed -i '1i local postgres some_protected_user password' "$PGDATA/pg_hba.conf"
+    pg_ctl reload
     createuser postgrest_test_authenticator
     psql -v PGUSER=postgrest_test_authenticator -v ON_ERROR_STOP=1 -f test/io/fixtures.sql
-    # TODO
-    PATH="$PWD/dist/build/postgrest:$PATH" LD_LIBRARY_PATH="$PWD/dist/build" PGUSER=postgrest_test_authenticator PGDATABASE=postgres pytest -v test/io || echo "Tests failed"
+    PATH="$PWD/dist/build/postgrest:$PATH" LD_LIBRARY_PATH="$PWD/dist/build" PGUSER=postgrest_test_authenticator PGDATABASE=postgres pytest -v test/io
     pifpaf_stop
 }
 
