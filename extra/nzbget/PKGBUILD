@@ -4,7 +4,7 @@
 
 pkgname=nzbget
 pkgver=26.3
-pkgrel=2
+pkgrel=3
 pkgdesc="Efficient usenet downloader"
 arch=('x86_64')
 url="https://nzbget.com"
@@ -33,10 +33,12 @@ source=(
   "https://github.com/nzbgetcom/nzbget/archive/v$pkgver/$pkgname-$pkgver.tar.gz"
   "git+https://github.com/nzbgetcom/par2cmdline-turbo.git"
   "$pkgname-use-par2cmdline-turbo-from-sources.patch"
+   boost-1.93.patch
 )
 b2sums=('c689b477ee7026698910d45c04a3fbd29d646082ac36df008a2cc81588ae7e90381229b9a8828ff3c10dca6ddd362eecf2fab7b2488e22f7e25140d61074f1bd'
         'SKIP'
-        '3937728d35be9406956b75e5812995545a2484059ea41eaccb9f84c9429ca4e23ca3340c4d595dbc91f17803886e67dabea60f10044550f12f68ea4aeb3d21f9')
+        '3937728d35be9406956b75e5812995545a2484059ea41eaccb9f84c9429ca4e23ca3340c4d595dbc91f17803886e67dabea60f10044550f12f68ea4aeb3d21f9'
+        '257a6157c699aeb8b9495a7a4b062aa2925680b46532d3357e61396138ef9dbe453f1a40fa958b36a974c2a67250e1d7f1e15855a35ac058d215a772d8e098b9')
 
 prepare() {
   cd $pkgname-$pkgver
@@ -44,6 +46,9 @@ prepare() {
   # Fix OpenSSL 4 const-correctness: https://github.com/nzbgetcom/nzbget/pull/1051
   sed -i -e 's/X509_NAME_ENTRY\* common_name_entry/const &/' \
     -e 's/ASN1_STRING\* common_name_asn1/const &/' daemon/connect/TlsSocket.cpp
+
+  # Fix tests with boost 1.93
+  patch -p1 < ../boost-1.93.patch
 }
 
 build() {
