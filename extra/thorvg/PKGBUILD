@@ -1,0 +1,40 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=thorvg
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Lightweight and portable vector graphics rendering library"
+arch=('x86_64')
+url='https://www.thorvg.org/'
+license=('MIT' 'Apache-2.0')
+depends=('glibc' 'libgcc' 'libgomp' 'libjpeg-turbo' 'libpng' 'libstdc++' 'libwebp')
+makedepends=('git' 'meson' 'ninja')
+provides=("libthorvg-${pkgver%%.*}.so")
+source=("git+https://github.com/thorvg/thorvg.git#tag=v$pkgver")
+sha512sums=('f3a1974dfe644bdd2998cb7ff9c7df19f77272f3f1b48ce736f2f8ad80999f77aa299f3c8ed487856737ca39f47c7c2e7aab6dbda4846f0e5b67b41cf7bfc794')
+
+build() {
+  local meson_options=(
+    -D loaders=all
+    -D extra=all
+    -D tests=true
+  )
+
+  arch-meson thorvg build "${meson_options[@]}"
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs --no-rebuild
+}
+
+package() {
+  meson install -C build --no-rebuild --destdir "$pkgdir"
+
+  install -Dm644 thorvg/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 thorvg/src/modules/lottie/rapidjson/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.rapidjson"
+  install -Dm644 thorvg/src/modules/lottie/jerryscript/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.jerryscript"
+}
