@@ -1,0 +1,55 @@
+From 3107a258bfdd323a28535c8682a3435fa368056a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Tue, 29 Dec 2026 05:20:18 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/meson.build                          | 9 +++++++++
+ data/studio.planetpeanut.Bobby.desktop    | 1 +
+ data/studio.planetpeanut.Bobby.service.in | 3 +++
+ 3 files changed, 13 insertions(+)
+ create mode 100644 data/studio.planetpeanut.Bobby.service.in
+
+diff --git a/data/meson.build b/data/meson.build
+index d765faf..e44878b 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -20,3 +20,12 @@ install_data(
+   ('@0@.gschema.xml').format(application_id),
+   install_dir: get_option('datadir') / 'glib-2.0/schemas'
+ )
++
++# .service
++
++configure_file(
++  input: '@0@.service.in'.format(application_id),
++  output: '@0@.service'.format(application_id),
++  configuration: {'bindir': get_option('prefix') / get_option('bindir')},
++  install_dir: get_option('datadir') / 'dbus-1/services',
++)
+diff --git a/data/studio.planetpeanut.Bobby.desktop b/data/studio.planetpeanut.Bobby.desktop
+index 462db25..baca4ee 100644
+--- a/data/studio.planetpeanut.Bobby.desktop
++++ b/data/studio.planetpeanut.Bobby.desktop
+@@ -3,6 +3,7 @@ Name=Bobby
+ Type=Application
+ Exec=bobby %f
+ Icon=studio.planetpeanut.Bobby
++DBusActivatable=true
+ Categories=Utility;
+ MimeType=application/vnd.sqlite3;application/x-sqlite3;
+ Keywords=database;sqlite;sqlite3;db;viewer
+diff --git a/data/studio.planetpeanut.Bobby.service.in b/data/studio.planetpeanut.Bobby.service.in
+new file mode 100644
+index 0000000..c0adb5e
+--- /dev/null
++++ b/data/studio.planetpeanut.Bobby.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=studio.planetpeanut.Bobby
++Exec=@bindir@/bobby --gapplication-service

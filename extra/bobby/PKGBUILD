@@ -1,0 +1,73 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=bobby
+pkgver=51.0.2
+pkgrel=2
+pkgdesc='View SQLite databases'
+arch=(x86_64)
+url='https://apps.gnome.org/Bobby'
+license=(GPL-3.0-or-later)
+groups=(gnome-circle)
+depends=(
+  dconf
+  glib2
+  glibc
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  libgcc
+  pango
+  sqlite
+)
+makedepends=(
+  appstream
+  git
+  meson
+  rust
+)
+source=(
+  "git+https://github.com/hbons/Bobby.git#tag=v$pkgver"
+  bobby-dbus-activatable.patch
+  bobby-new-window.patch
+)
+b2sums=(
+  88c4686b9d1678bc17941fa2ba1975424d939e0aed4b05bc8129f9bf698332db4b0710e75aa779ed691a064feb0b8eb4297ac6b4564e537608ffa5d7478154ac
+  83ae2c66f45db9f6011c94f538797d6bb813c9edc4e134f0be9c8a805866f49a44698e65b9e8bc7a30e3887c25f13746039c3bb1018249150bbc96573c4a893b
+  2bc7c3e0c1835426756f7d3b15edf59363451330705efb5527f0923a84b4fc5e4af62b555828f056f625f5a69d3270aca603f3bd40ec2f90f80c903e9bf51553
+)
+
+prepare() {
+  cd Bobby
+
+  CARGO_HOME="$srcdir/build/cargo-home" \
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+
+  # Add D-Bus activation support
+  # https://github.com/hbons/Bobby/pull/32
+  git apply -3 ../bobby-dbus-activatable.patch
+
+  # Add new window action
+  # https://github.com/hbons/Bobby/pull/33
+  git apply -3 ../bobby-new-window.patch
+}
+
+build() {
+  arch-meson Bobby build
+
+  CARGO_HOME="$srcdir/build/cargo-home" \
+    CARGO_PROFILE_RELEASE_LTO=true \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+    CARGO_PROFILE_RELEASE_DEBUG=2 \
+    CARGO_PROFILE_RELEASE_STRIP=false \
+    LIBSQLITE3_SYS_USE_PKG_CONFIG=1 \
+    meson compile -C build
+}
+
+check() {
+  LIBSQLITE3_SYS_USE_PKG_CONFIG=1 \
+    meson test -C build --print-errorlogs --no-rebuild
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+}
