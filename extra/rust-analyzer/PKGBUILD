@@ -4,7 +4,7 @@
 # Contributor: Sergey A. <murlakatamenka@disroot.org>
 
 pkgname=rust-analyzer
-_pkgver=2026-12-21
+_pkgver=2026-12-28
 pkgver=${_pkgver//-/}
 pkgrel=1
 pkgdesc='Rust compiler front-end for IDEs'
@@ -17,9 +17,15 @@ depends=(
   libgcc
   rust-src
 )
-makedepends=(git)
+makedepends=(
+  cargo
+  git
+)
+makedepends_x86_64=(
+  "$pkgname-pgo-data"
+)
 source=("git+https://github.com/rust-lang/$pkgname.git#tag=$_pkgver")
-b2sums=('815164995ecfb30897477c601d8729ea08e9ac169fb16adb601d1fd35e1df068af0e67aa38cd4cf47fe784319e35270cb605193db27c868e628090f3d19e9ef5')
+b2sums=('19fe0b585a5d5462ed95156a2ddb61141ff8fa7bf1c304d1c6ed21d2c3ca7e6e3468babfe8d63f5774c83cb8a8e843b02868854c8848d45c304df2a6fcaec195')
 
 prepare() {
   cd $pkgname
@@ -33,15 +39,28 @@ build() {
   # Use debug
   export CARGO_PROFILE_RELEASE_DEBUG=2
 
+  # Link against system library
   export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
   export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
 
+  # Set release version string
   export CFG_RELEASE=$_pkgver
+
+  local _rustflags="$RUSTFLAGS"
+  if [[ $CARCH == x86_64 ]]; then
+    local _profdata="/usr/lib/pgo-data/$pkgname/$pkgname.profdata"
+    test -s "$_profdata"
+    _rustflags+=" -Cprofile-use=$_profdata"
+  fi
+
+  # Pass --target to avoid applying PGO profile to build scripts and proc-macros
+  local _target=$(rustc --print host-tuple)
 
   cd $pkgname
   # Enable jemalloc to match upstream Linux glibc releases:
   # https://github.com/rust-lang/rust-analyzer/pull/21392
-  cargo build --frozen --release -p rust-analyzer --bin rust-analyzer --features jemalloc
+  RUSTFLAGS="$_rustflags" \
+    cargo build --frozen --release --target "$_target" -p rust-analyzer --bin rust-analyzer --features jemalloc
 }
 
 check() {
@@ -53,7 +72,9 @@ check() {
 }
 
 package() {
+  local _target=$(rustc --print host-tuple)
+
   cd $pkgname
-  install -Dt "$pkgdir"/usr/bin target/release/$pkgname
+  install -Dt "$pkgdir"/usr/bin "target/$_target/release/$pkgname"
   install -Dm644 -t "$pkgdir"/usr/share/licenses/$pkgname LICENSE-MIT
 }
