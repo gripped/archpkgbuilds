@@ -1,5 +1,5 @@
 diff --git a/src/PostgREST/AppState.hs b/src/PostgREST/AppState.hs
-index 6245f164c..cc7cb0724 100644
+index 7f4ac565c..857bb207b 100644
 --- a/src/PostgREST/AppState.hs
 +++ b/src/PostgREST/AppState.hs
 @@ -31,6 +31,7 @@ import qualified Data.Text.Encoding         as T
@@ -10,7 +10,7 @@ index 6245f164c..cc7cb0724 100644
  import qualified Hasql.Session              as SQL
  import qualified Hasql.Transaction.Sessions as SQL
  import qualified PostgREST.Error            as Error
-@@ -131,12 +132,13 @@ destroy = destroyPool
+@@ -133,12 +134,13 @@ destroy = destroyPool
  
  initPool :: AppConfig -> IO SQL.Pool
  initPool AppConfig{..} =
@@ -19,19 +19,19 @@ index 6245f164c..cc7cb0724 100644
 -    (fromIntegral configDbPoolAcquisitionTimeout)
 -    (fromIntegral configDbPoolMaxLifetime)
 -    (fromIntegral configDbPoolMaxIdletime)
--    (toUtf8 configDbUri)
+-    (toUtf8 $ addFallbackAppName prettyVersion configDbUri)
 +  SQL.acquire $ Pool.settings
 +    [ Pool.size configDbPoolSize
 +    , Pool.acquisitionTimeout (fromIntegral configDbPoolAcquisitionTimeout)
 +    , Pool.agingTimeout (fromIntegral configDbPoolMaxLifetime)
 +    , Pool.idlenessTimeout (fromIntegral configDbPoolMaxIdletime)
-+    , Pool.staticConnectionSettings (toUtf8 configDbUri)
++    , Pool.staticConnectionSettings (toUtf8 $ addFallbackAppName prettyVersion configDbUri)
 +    ]
  
  -- | Run an action with a database connection.
  usePool :: AppState -> SQL.Session a -> IO (Either SQL.UsageError a)
 diff --git a/test/spec/Main.hs b/test/spec/Main.hs
-index 917a0c1c8..d0d6d3f45 100644
+index c6e1c12c4..5bd226e0d 100644
 --- a/test/spec/Main.hs
 +++ b/test/spec/Main.hs
 @@ -1,6 +1,7 @@
@@ -42,7 +42,7 @@ index 917a0c1c8..d0d6d3f45 100644
  import qualified Hasql.Transaction.Sessions as HT
  
  import Data.Function (id)
-@@ -65,7 +66,13 @@ import qualified Feature.RpcPreRequestGucsSpec
+@@ -66,7 +67,13 @@ import qualified Feature.RpcPreRequestGucsSpec
  
  main :: IO ()
  main = do

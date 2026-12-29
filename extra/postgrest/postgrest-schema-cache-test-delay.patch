@@ -1,0 +1,63 @@
+diff --git a/src/PostgREST/SchemaCache.hs b/src/PostgREST/SchemaCache.hs
+index 214fa7f06..c0b4885aa 100644
+--- a/src/PostgREST/SchemaCache.hs
++++ b/src/PostgREST/SchemaCache.hs
+@@ -124,7 +124,7 @@ querySchemaCache AppConfig{..} = do
+   cRels   <- SQL.statement mempty $ allComputedRels prepared
+   reps    <- SQL.statement schemas $ dataRepresentations prepared
+   _       <-
+-    let sleepCall = SQL.Statement "select pg_sleep($1)" (param HE.int4) HD.noResult prepared in
++    let sleepCall = SQL.Statement "select pg_sleep($1 / 1000.0)" (param HE.int4) HD.noResult prepared in
+     whenJust configInternalSCSleep (`SQL.statement` sleepCall) -- only used for testing
+ 
+   let tabsWViewsPks = addViewPrimaryKeys tabs keyDeps
+diff --git a/test/io/test_io.py b/test/io/test_io.py
+index 4c5036108..891e3796b 100644
+--- a/test/io/test_io.py
++++ b/test/io/test_io.py
+@@ -655,20 +655,23 @@ def test_admin_ready_includes_schema_cache_state(defaultenv, metapostgrest):
+         **defaultenv,
+         "PGUSER": role,
+         "PGRST_DB_ANON_ROLE": role,
++        "PGRST_INTERNAL_SCHEMA_CACHE_SLEEP": "500",
+     }
+ 
+     with run(env=env) as postgrest:
+-        # make it impossible to load the schema cache, by setting statement timeout to 1ms
+-        set_statement_timeout(metapostgrest, role, 1)
++        # The schema cache query takes at least 500ms, due to PGRST_INTERNAL_SCHEMA_CACHE_SLEEP above.
++        # Make it impossible to load the schema cache, by setting statement timeout to 400ms.
++        set_statement_timeout(metapostgrest, role, 400)
+ 
+         # force a reconnection so the new role setting is picked up
+         postgrest.process.send_signal(signal.SIGUSR1)
+-        sleep_until_postgrest_scache_reload()
++        # wait 600ms to finish schema cache reload attempt
++        time.sleep(0.6)
+ 
+-        response = postgrest.admin.get("/ready")
++        response = postgrest.admin.get("/ready", timeout=1)
+         assert response.status_code == 503
+ 
+-        response = postgrest.session.get("/projects")
++        response = postgrest.session.get("/projects", timeout=1)
+         assert response.status_code == 503
+ 
+ 
+@@ -953,12 +956,14 @@ def test_schema_cache_reloading(defaultenv):
+ 
+     env = {
+         **defaultenv,
+-        "PGRST_INTERNAL_SCHEMA_CACHE_SLEEP": "1",
++        "PGRST_INTERNAL_SCHEMA_CACHE_SLEEP": "1000",
+         "PGRST_DB_CHANNEL_ENABLED": "true",
+         "PGRST_DB_POOL": "2",
+     }
+ 
+-    internal_sleep = int(env["PGRST_INTERNAL_SCHEMA_CACHE_SLEEP"])
++    internal_sleep = (
++        int(env["PGRST_INTERNAL_SCHEMA_CACHE_SLEEP"]) / 1000
++    )
+ 
+     with run(env=env, wait_for_readiness=False) as postgrest:
+         time.sleep(2 * internal_sleep + 0.1)  # wait for readiness manually

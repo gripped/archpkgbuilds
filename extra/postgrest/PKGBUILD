@@ -2,8 +2,8 @@
 # Contributor: Arch Haskell Team <arch-haskell@haskell.org>
 
 pkgname=postgrest
-pkgver=11.1.0
-pkgrel=2
+pkgver=11.2.2
+pkgrel=1
 pkgdesc="REST API for any Postgres database"
 url="https://github.com/begriffs/postgrest"
 license=("MIT")
@@ -26,14 +26,20 @@ checkdepends=('pifpaf' 'postgresql' 'pg-safeupdate' 'postgis' 'procps-ng' 'pytho
               'python-pyjwt' 'python-requests' 'python-requests-unixsocket' 'python-yaml')
 source=("git+https://github.com/begriffs/postgrest.git#tag=v$pkgver"
         "postgrest-hasql-pool-1.patch"
-        "postgrest-pg17.patch")
-sha512sums=('a216d4298044497ce939442dd73aa09dac18f5f49eec390b9566db0e6f650f42e121c6f2099da5d00d1d048132e6657d833ac8a4ac130037098c475b5ec62655'
-            '08564aee7e935acb5540ec83d5295adcbf347e0c3fcd4340c20aba72cd24f6e733d1ab4fd0a0d1b8a5634dc4db0dff942ac57397c65aeb1cb19c53f6e6ea4c99'
-            '304df30f9f2d25c0d24c06d927645302d584bb5e8a74b0d1482b1e7faf51347d50037c58047affb59b9a017091e248e06329e86168bb7d49e14fe6d430f24f8d')
+        "postgrest-pg17.patch"
+        "postgrest-schema-cache-test-delay.patch"
+        "postgrest-io-reload-test-delays.patch"
+        "postgrest-test-readiness-timeout.patch")
+sha512sums=('1d1b04034803dbbde250761b930c50ab10d1305d6d877d7eca64171a4132b2ea10bbdc8c14d68bb3a4920b008b5e735ed7d16714b7a38a3d6727b1b7bdd0359e'
+            'eadf2e304d45dece3c93c0af2dc7f6b050fb32796d28af847ab7fed0adc2d2ac96e748cebaac23c71b5fc2da363867beefdc228e7ae826c4be67939dc07d895e'
+            'a67c4bfe67fb9b91abc04cf622ce1d09b945aa20cacf29f5a2189f606c8e691099c6dbbfddcfa46761127fcad948b27d8472901d62cc7f145b3e9561619a6cff'
+            '1d9d32fd49335deada300e22618f022b2699ebf2ec8fddc63c0c71135976208b756abba04cb3daf4ed71a351810f7adc70f37065869b5c63054e191e0b73a5dc'
+            'c8936a23d4c1e60284346abfe3accfa75c2e35fec16c3fa8860f1e9a15619065650280190e52d993b89dc82bf640aba8940668fdf793af4a2905634da3b0ab4a'
+            '4bc72d710c0ca0aea658b730bd4fa4d0fe01e32483c5fa8b0bf0611e4b5dbf1bc9650bfde3f78df4b7a09c4922abf51f1d6663d836747ebfb529fabdddd114af')
 
 prepare() {
     cd $pkgname
-    uusi -u Ranged-sets -u aeson -u auto-update -u cookie -u hasql-pool -u hasql-transaction -u hspec -u hspec-wai -u hspec-wai-json -u HTTP -u jose -u lens -u network -u optparse-applicative -u swagger2 -u warp
+    uusi -u Ranged-sets -u aeson -u auto-update -u cookie -u hasql-pool -u hasql-transaction -u hspec -u hspec-wai -u hspec-wai-json -u HTTP -u insert-ordered-containers -u jose -u lens -u network -u optparse-applicative -u swagger2 -u warp
     # GHC 9.4+
     uusi -u base -u mtl -u text -u time
     # fuzzyset 0.3: https://github.com/PostgREST/postgrest/commit/6682baebd21253ebb851d8c58548982736bc0714
@@ -46,6 +52,21 @@ prepare() {
     # PostgreSQL 17+ test compatibility:
     # https://github.com/PostgREST/postgrest/commit/48aabeb473e0c81a5542210f1871548265a2188b
     patch -Np1 < "$startdir/postgrest-pg17.patch"
+    # 0.1s waits for schema cache reloads are unreliable under load.
+    # https://github.com/PostgREST/postgrest/commit/eb238ad6789c813c3355bfc6c213ffd29ea07592
+    git cherry-pick -n eb238ad6789c813c3355bfc6c213ffd29ea07592
+    # swagger2 0.2.9 exports a compat module to preserve the old behaviour of insert-ordered-containers 0.2.x
+    sed -i "s/Data.HashMap.Strict.InsOrd/Data.HashMap.Strict.InsOrd.Compat/" src/PostgREST/Response/OpenAPI.hs
+    # Use millisecond test delays so the schema-cache failure is deterministic.
+    # https://github.com/PostgREST/postgrest/commit/747c78f6f491983b53cfb784cb71119799dd2a2b
+    # https://github.com/PostgREST/postgrest/commit/8392357863bdb31e35e39dfc3b31b33fa61566ed
+    patch -Np1 < "$startdir/postgrest-schema-cache-test-delay.patch"
+    # Increase fixed reload waits so schema and config reloads finish before assertions.
+    # https://github.com/PostgREST/postgrest/commit/3c1a7f2641a334088ebc4c01956ae0ec284a4a1a
+    patch -Np1 < "$startdir/postgrest-io-reload-test-delays.patch"
+    # Allow the slow schema-cache startup test more than the default 1s to become ready.
+    # https://github.com/PostgREST/postgrest/commit/11d8da046cf8de984fd3785e708e091add27845d
+    patch -Np1 < "$startdir/postgrest-test-readiness-timeout.patch"
     # aeson parser errors vary across versions; normalize them to a generic JSON error.
     # https://github.com/PostgREST/postgrest/pull/3090
     git cherry-pick -n 0ac4d0d0a99eb25ab8fdb3323dd43b46845cee1e
