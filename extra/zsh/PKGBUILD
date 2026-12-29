@@ -3,7 +3,7 @@
 pkgbase=zsh
 pkgname=('zsh' 'zsh-doc')
 pkgver=5.9.3
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url='https://www.zsh.org/'
 license=('custom')
@@ -18,12 +18,19 @@ makedepends=(
 source=(
   "${pkgbase}::git+https://git.code.sf.net/p/zsh/code#tag=${pkgbase}-${pkgver}"
   'zprofile'
+  '0001-52468-read-tty-fix.patch::https://github.com/zsh-users/zsh/commit/1be86953a1db5146967b016b016d77033fbc66ca.patch'
 )
 sha512sums=('400c6ef6fea6e106dab299a089a38d19027435597be4a8cdfaae1b9e8cbbc72248c69bbc54634e93c8b9131a1aedf8837006ba8baf78bac3cf484bac7102b5ac'
-            'b287e00d8de4dc4cfb1c52bb2aef1d4b191de3512baad4c91dc81e78ddc3e5bb07297f43924b022ac44ff401a348d8a9fa366e19ddc8ea1ea72df311f5ed0034')
+            'b287e00d8de4dc4cfb1c52bb2aef1d4b191de3512baad4c91dc81e78ddc3e5bb07297f43924b022ac44ff401a348d8a9fa366e19ddc8ea1ea72df311f5ed0034'
+            '28bf0449fd11e0922b251cd6605f17fd948450a2668722a27153826b4db56f5c3787d67db3438670c779f40baeb6212516ec3be2c5185cd9020d06b851782028')
 
 prepare() {
   cd ${pkgbase}
+
+  # Apply patches
+  # 52468: save and restore state of correct TTY when using read -s / -d
+  # https://github.com/zsh-users/zsh/commit/1be86953a1db5146967b016b016d77033fbc66ca
+  patch -p1 < "${srcdir}/0001-52468-read-tty-fix.patch"
 
   # Set correct keymap path
   sed -i 's#/usr/share/keymaps#/usr/share/kbd/keymaps#g' Completion/Unix/Command/_loadkeys
