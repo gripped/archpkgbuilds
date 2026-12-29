@@ -1,0 +1,85 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=sessions
+pkgver=0.1.20
+pkgrel=2
+pkgdesc='Simple visual timer application'
+arch=(x86_64)
+url='https://apps.gnome.org/Sessions/'
+license=(AGPL-3.0-or-later)
+groups=(gnome-circle)
+depends=(
+  dconf
+  glib2
+  glibc
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+)
+makedepends=(
+  appstream
+  blueprint-compiler
+  git
+  go
+)
+source=(
+  "git+https://github.com/pojntfx/sessions.git#tag=v$pkgver"
+  sessions-background-request.patch
+  sessions-dbus-activatable.patch
+)
+b2sums=(
+  9aee0779cabb63acc560b5e3bd48b3ffa07acec76fc2819388f54d8e430df760796e2a56374c147b2125486e5868d9941a2ff7dd5b1b7034a17d8b700400278c
+  fd832a968ac9d710269eeb3169e4c6443d8035b452470ab27dd8e8739fef4b7588ad752b28a2a2e3cfd6b1bc832319230f17cfcc2293527f4bb046679d29d0b5
+  f1671771e3f4c9856a30d9bca7a8226909a515164e88504ae9970a40c889e1c96af09fb599e0441c90ce8da467ea3356d91730aa635e2b5d3a2aeb27c12b9379
+)
+
+prepare() {
+  cd $pkgname
+  export GOPATH="$srcdir"
+  go mod download -x -modcacherw
+
+  # Free onCloseWindow, not closeWindowAction
+  git cherry-pick -n 7cda39487597b6c97283bb99c16a4c6e23a5360a
+
+  # Fix background portal handling
+  # https://github.com/pojntfx/sessions/pull/65
+  git apply -3 ../sessions-background-request.patch
+
+  # Add D-Bus activation support
+  # https://github.com/pojntfx/sessions/pull/66
+  git apply -3 ../sessions-dbus-activatable.patch
+}
+
+build() {
+  cd $pkgname
+  export CGO_CPPFLAGS="$CPPFLAGS"
+  export CGO_CFLAGS="$CFLAGS"
+  export CGO_CXXFLAGS="$CXXFLAGS"
+  export CGO_LDFLAGS="$LDFLAGS"
+  export GOPATH="$srcdir"
+  export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw"
+  go generate -x ./...
+  go build -v -o sessions .
+}
+
+check() {
+  cd $pkgname
+  go test ./...
+}
+
+package() {
+  _app_id='com.pojtinger.felicitas.Sessions'
+
+  cd $pkgname
+  install -Dm755 sessions "$pkgdir/usr/bin/sessions"
+  install -Dm644 assets/meta/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$_app_id.svg"
+  install -Dm644 assets/meta/icon-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/$_app_id-symbolic.svg"
+  install -Dm644 assets/meta/$_app_id.service "$pkgdir/usr/share/dbus-1/services/$_app_id.service"
+  install -Dm644 assets/meta/$_app_id.desktop "$pkgdir/usr/share/applications/$_app_id.desktop"
+  install -Dm644 assets/resources/metainfo.xml "$pkgdir/usr/share/metainfo/$_app_id.metainfo.xml"
+  install -Dm644 assets/resources/index.gschema.xml "$pkgdir/usr/share/glib-2.0/schemas/$_app_id.gschema.xml"
+
+  for i in po/*/; do
+    install -Dm644 -t "$pkgdir/usr/share/locale/${i#po/}/LC_MESSAGES/" "$i/LC_MESSAGES/sessions.mo"
+  done
+}

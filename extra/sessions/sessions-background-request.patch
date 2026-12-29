@@ -1,0 +1,234 @@
+From 7c95916c4bf27dad03308e9c9bf0006d01f67f0b Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Fri, 25 Dec 2026 16:16:51 +0100
+Subject: [PATCH] Fix background portal handling
+
+Move background portal calls to a dedicated goroutine to prevent
+blocking the GTK main thread.
+
+Request background execution permission once at application startup
+instead of requesting it every time a timer or alarm is started.
+
+Queue status updates through a buffered channel, keeping only the
+latest pending update.
+
+Hide the window on close while a timer or alarm is active, allowing
+the application to continue running in the background.
+---
+ internal/components/main_window.go | 160 +++++++++++------------------
+ 1 file changed, 59 insertions(+), 101 deletions(-)
+
+diff --git a/internal/components/main_window.go b/internal/components/main_window.go
+index 8cd8b22..57a4c7e 100644
+--- a/internal/components/main_window.go
++++ b/internal/components/main_window.go
+@@ -48,7 +48,6 @@ type MainWindow struct {
+ 	app *adw.Application
+ 
+ 	s    *state.StateMachine
+-	held bool
+ 
+ 	callbacks []interface{}
+ }
+@@ -100,6 +99,57 @@ func NewMainWindow(ctx context.Context, app *adw.Application, log *slog.Logger,
+ 		canStopTimer,
+ 		canStopAlarming bool
+ 	)
++
++	backgroundStatus := make(chan string, 1)
++
++	setBackgroundStatus := func(message string) {
++		if message != "" {
++			window.SetHideOnClose(true)
++		} else {
++			window.SetHideOnClose(false)
++		}
++
++		select {
++		case backgroundStatus <- message:
++		default:
++			select {
++			case <-backgroundStatus:
++			default:
++			}
++
++			backgroundStatus <- message
++		}
++	}
++
++	go func() {
++		// Request permission once when the application starts.
++		res, err := background.RequestBackground("", &background.RequestOptions{
++			// TRANSLATORS: Reason given when requesting permission to run in the background from the system.
++			Reason: L("Running the Timer in the Background"),
++		})
++		if err != nil {
++			window.log.Error("Could not request permission to run in background via background portal", "err", err)
++			return
++		}
++
++		if res == nil || !res.Background {
++			return
++		}
++
++		for {
++			select {
++			case <-window.ctx.Done():
++				return
++			case message := <-backgroundStatus:
++				if err := background.SetStatus(background.StatusOptions{
++					Message: message,
++				}); err != nil {
++					window.log.Error("Could not set app status via background portal", "err", err)
++				}
++			}
++		}
++	}()
++
+ 	window.s = state.NewStateMachine(
+ 		window.ctx,
+ 		lastInitialRemainingTime,
+@@ -112,38 +162,8 @@ func NewMainWindow(ctx context.Context, app *adw.Application, log *slog.Logger,
+ 
+ 					window.dialWidget.SetCountingDown(true)
+ 
+-					if !window.held {
+-						func() {
+-							res, err := background.RequestBackground("", &background.RequestOptions{
+-								// TRANSLATORS: Reason given when requesting permission to run in the background from the system.
+-								Reason: L("Running the Timer in the Background"),
+-							})
+-							if err != nil {
+-								window.log.Error("Could not request permission to run in background via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							if !res.Background { // Permission to run the background was denied
+-								return
+-							}
+-
+-							if err := background.SetStatus(background.StatusOptions{
+-								// TRANSLATORS: Message shown in the background apps list next to the app while the app is running in the background.
+-								Message: L("Timer Running"),
+-							},
+-							); err != nil {
+-								window.log.Error("Could not set app status via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							window.app.Hold()
+-							window.SetHideOnClose(true)
+-
+-							window.held = true
+-						}()
+-					}
++					// TRANSLATORS: Message shown in the background apps list next to the app while the app is running in the background.
++					setBackgroundStatus(L("Timer Running"))
+ 
+ 					return false
+ 				})
+@@ -156,28 +176,12 @@ func NewMainWindow(ctx context.Context, app *adw.Application, log *slog.Logger,
+ 				fn = glib.SourceFunc(func(u uintptr) bool {
+ 					defer glib.UnrefCallback(&fn)
+ 
++					setBackgroundStatus("")
++
+ 					window.dialWidget.SetRemainingTime(int(lastInitialRemainingTime.Seconds()))
+ 
+ 					window.dialWidget.SetCountingDown(false)
+ 
+-					if window.held {
+-						func() {
+-							if err := background.SetStatus(background.StatusOptions{
+-								Message: "",
+-							},
+-							); err != nil {
+-								window.log.Error("Could not clear app status via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							window.SetHideOnClose(false)
+-							window.app.Release()
+-
+-							window.held = false
+-						}()
+-					}
+-
+ 					return false
+ 				})
+ 				glib.IdleAdd(&fn, 0)
+@@ -224,38 +228,8 @@ func NewMainWindow(ctx context.Context, app *adw.Application, log *slog.Logger,
+ 
+ 					window.dialWidget.SetCountingDown(true)
+ 
+-					if !window.held {
+-						func() {
+-							res, err := background.RequestBackground("", &background.RequestOptions{
+-								// TRANSLATORS: Reason given when requesting permission to run in the background from the system.
+-								Reason: L("Running the Timer in the Background"),
+-							})
+-							if err != nil {
+-								window.log.Error("Could not request permission to run in background via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							if !res.Background { // Permission to run the background was denied
+-								return
+-							}
+-
+-							if err := background.SetStatus(background.StatusOptions{
+-								// TRANSLATORS: Message shown in the background apps list next to the app while the app is running in the background and the session has finished.
+-								Message: L("Session Finished"),
+-							},
+-							); err != nil {
+-								window.log.Error("Could not set app status via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							window.app.Hold()
+-							window.SetHideOnClose(true)
+-
+-							window.held = true
+-						}()
+-					}
++					// TRANSLATORS: Message shown in the background apps list next to the app while the app is running in the background and the session has finished.
++					setBackgroundStatus(L("Session Finished"))
+ 
+ 					window.dialWidget.SetSensitive(false)
+ 
+@@ -286,28 +260,12 @@ func NewMainWindow(ctx context.Context, app *adw.Application, log *slog.Logger,
+ 				fn = glib.SourceFunc(func(u uintptr) bool {
+ 					defer glib.UnrefCallback(&fn)
+ 
++					setBackgroundStatus("")
++
+ 					window.dialWidget.SetRemainingTime(int(lastInitialRemainingTime.Seconds()))
+ 
+ 					window.dialWidget.SetCountingDown(false)
+ 
+-					if window.held {
+-						func() {
+-							if err := background.SetStatus(background.StatusOptions{
+-								Message: "",
+-							},
+-							); err != nil {
+-								window.log.Error("Could not clear app status via background portal", "err", err)
+-
+-								return
+-							}
+-
+-							window.SetHideOnClose(false)
+-							window.app.Release()
+-
+-							window.held = false
+-						}()
+-					}
+-
+ 					window.dialWidget.SetSensitive(true)
+ 
+ 					window.label.RemoveCssClass("dial__display--alarming")

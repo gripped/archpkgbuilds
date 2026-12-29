@@ -1,0 +1,61 @@
+From bd84f3f576dd36a0d3cd4ac30bb906f45d00262e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Fri, 25 Dec 2026 17:17:57 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the desktop entry.
+
+This allows desktop environments to launch the application through D-Bus.
+---
+ assets/meta/com.pojtinger.felicitas.Sessions.desktop.in | 1 +
+ assets/meta/com.pojtinger.felicitas.Sessions.service.in | 3 +++
+ assets/resources/index.go                               | 1 +
+ com.pojtinger.felicitas.Sessions.json                   | 1 +
+ 4 files changed, 6 insertions(+)
+ create mode 100644 assets/meta/com.pojtinger.felicitas.Sessions.service.in
+
+diff --git a/assets/meta/com.pojtinger.felicitas.Sessions.desktop.in b/assets/meta/com.pojtinger.felicitas.Sessions.desktop.in
+index ff31f88..6589ddf 100644
+--- a/assets/meta/com.pojtinger.felicitas.Sessions.desktop.in
++++ b/assets/meta/com.pojtinger.felicitas.Sessions.desktop.in
+@@ -5,6 +5,7 @@ Name=Sessions
+ Comment=Focus with timed work intervals
+ Exec=sessions
+ Icon=com.pojtinger.felicitas.Sessions
++DBusActivatable=true
+ Categories=Office;Utility;
+ # Extra keywords that can be used to search for Sessions
+ # TRANSLATORS: Search terms to find this application.
+diff --git a/assets/meta/com.pojtinger.felicitas.Sessions.service.in b/assets/meta/com.pojtinger.felicitas.Sessions.service.in
+new file mode 100644
+index 0000000..6f7b94c
+--- /dev/null
++++ b/assets/meta/com.pojtinger.felicitas.Sessions.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=com.pojtinger.felicitas.Sessions
++Exec=@bindir@/sessions --gapplication-service
+diff --git a/assets/resources/index.go b/assets/resources/index.go
+index 57b0325..9a5c83e 100644
+--- a/assets/resources/index.go
++++ b/assets/resources/index.go
+@@ -7,6 +7,7 @@ import (
+ )
+ 
+ //go:generate sh -c "find ../../po -name '*.po' | sed 's|^\\../../po/||; s|\\.po$||' > ../../po/LINGUAS"
++//go:generate sh -c "sed \"s|@bindir@|${DOLLAR}{GOBIN:-/usr/bin}|g\" ../../assets/meta/com.pojtinger.felicitas.Sessions.service.in > ../../assets/meta/com.pojtinger.felicitas.Sessions.service"
+ //go:generate sh -c "msgfmt --desktop --template ../../assets/meta/com.pojtinger.felicitas.Sessions.desktop.in -d ../../po -o - -f | sed 's|/LC_MESSAGES/default||g' > ../../assets/meta/com.pojtinger.felicitas.Sessions.desktop"
+ //go:generate sh -c "msgfmt --xml -L metainfo --template ../../assets/resources/metainfo.xml.in -d ../../po -o - -f | sed 's|/LC[-_]MESSAGES/default||g' > ../../assets/resources/metainfo.xml"
+ 
+diff --git a/com.pojtinger.felicitas.Sessions.json b/com.pojtinger.felicitas.Sessions.json
+index 4e4794f..30846b5 100644
+--- a/com.pojtinger.felicitas.Sessions.json
++++ b/com.pojtinger.felicitas.Sessions.json
+@@ -20,6 +20,7 @@
+         "bash -c '. /usr/lib/sdk/golang/enable.sh && ([ -f vendor/modules.txt ] || go mod vendor) && cp modules.txt vendor/modules.txt'",
+         "bash -c '. /usr/lib/sdk/golang/enable.sh && export GOBIN=\"/app/bin\" && go generate ./... && go install -v -mod=vendor -ldflags=\"-X main.LocaleDir=/app/share/locale\" .'",
+         "bash -c 'desktop-file-install --dir=/app/share/applications assets/meta/$FLATPAK_ID.desktop'",
++        "bash -c 'install -D -m 0644 assets/meta/$FLATPAK_ID.service /app/share/dbus-1/services/$FLATPAK_ID.service'",
+         "bash -c 'install -D -m 0644 assets/resources/metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml'",
+         "bash -c 'install -D -m 0644 assets/meta/icon.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg'",
+         "bash -c 'install -D -m 0644 assets/meta/icon-symbolic.svg /app/share/icons/hicolor/symbolic/apps/$FLATPAK_ID-symbolic.svg'",
