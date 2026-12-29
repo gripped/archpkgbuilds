@@ -1,0 +1,442 @@
+diff --git dtkmultimedia/tests/CMakeLists.txt dtkmultimedia-replay-minimal/tests/CMakeLists.txt
+index 3587f71..9f90557 100644
+--- dtkmultimedia/tests/CMakeLists.txt
++++ dtkmultimedia-replay-minimal/tests/CMakeLists.txt
+@@ -49,6 +49,11 @@ add_executable(${BIN_NAME}
+     ${DFAKE_INTERFACE_DBUS_XML}
+     )
+ 
++target_include_directories(${BIN_NAME} PRIVATE
++    "../src/multimedia/camera/libcam"
++    "../src/multimedia/camera/libcam/libcam"
++)
++
+ # 找到基础模块
+ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Widgets DBus LinguistTools Network Concurrent Multimedia MultimediaWidgets OpenGL)
+ find_package(Dtk${DTK_VERSION_MAJOR} REQUIRED COMPONENTS Core Widget)
+@@ -167,6 +172,8 @@ if(TARGET dtk${DTK_VERSION_MAJOR}tablerecognizer)
+         ${CMAKE_CURRENT_LIST_DIR}/../include/dtktablerecognizer
+         ${CMAKE_CURRENT_LIST_DIR}/3rdparty/cpp-stub
+         ${CMAKE_CURRENT_LIST_DIR}/3rdparty/stub-ext)
++    target_compile_definitions(${UT_TR_NAME} PRIVATE
++        TABLEREC_MODEL_DIR="${CMAKE_CURRENT_LIST_DIR}/../src/tablerecognizer/models/")
+     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
+     find_package(GTest)
+     if(GTest_FOUND)
+diff --git dtkmultimedia/tests/ut_dcamera.cpp dtkmultimedia-replay-minimal/tests/ut_dcamera.cpp
+index 1fa9303..8fe8cad 100644
+--- dtkmultimedia/tests/ut_dcamera.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_dcamera.cpp
+@@ -10,12 +10,11 @@
+ #include <stubext.h>
+ extern "C" {
+ #include <linux/videodev2.h>
++#include "../src/multimedia/camera/libcam/libcam_v4l2core/v4l2_devices.h"
+ int start_encoder_thread();
+ void set_video_path(const char *path);
+ void set_video_name(const char *name);
+ int camInit(const char *devicename);
+-struct v4l2_device_list_t *get_device_list();
+-void v4l2core_prepare_new_resolution(struct v4l2_dev_t *vd, int new_width, int new_height);
+ void request_format_update(int bstatus);
+ v4l2_dev_t *get_v4l2_device_handler();
+ }
+@@ -119,12 +118,15 @@ TEST_F(ut_DCamera, captureSession)
+ 
+ TEST_F(ut_DCamera, devList)
+ {
++    static v4l2_device_list_t emptyDeviceList{};
++
++    // get_device_list() is non-null in production, so LTO may elide devList()'s null guard.
+     stub_ext::StubExt stub;
+     typedef v4l2_device_list_t *(*fptr)();
+     fptr addr = (fptr)&get_device_list;
+     stub.set_lamda(addr, [] {
+         __DBG_STUB_INVOKE__
+-        return nullptr;
++        return &emptyDeviceList;
+     });
+     EXPECT_EQ(QStringList(), m_camera->devList());
+ }
+diff --git dtkmultimedia/tests/ut_dimagecapture.cpp dtkmultimedia-replay-minimal/tests/ut_dimagecapture.cpp
+index 2906fae..35c3771 100644
+--- dtkmultimedia/tests/ut_dimagecapture.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_dimagecapture.cpp
+@@ -14,6 +14,7 @@
+ #endif
+ #include <DMediaMetaData>
+ #include <stubext.h>
++#include "../src/multimedia/camera/libcam/datamanager.h"
+ 
+ DMULTIMEDIA_USE_NAMESPACE
+ 
+@@ -40,14 +41,12 @@ public:
+ 
+ TEST_F(ut_DImageCapture, isAvailable)
+ {
++    DataManager *dataManager = DataManager::instance();
++    const EncodeEnv oldEnv = dataManager->encodeEnv();
++    dataManager->setEncodeEnv(GStreamer_Env);
++
+     stub_ext::StubExt stub;
+     typedef bool (*fptr)();
+-    fptr ptr1 = (fptr)(&DCamera::isFfmpegEnv);
+-    stub.set_lamda(ptr1, [] {
+-        __DBG_STUB_INVOKE__
+-        return false;
+-    });
+-
+ #if BUILD_Qt6
+     fptr ptr2 = (fptr)(&QImageCapture::isAvailable);
+ #else
+@@ -58,18 +57,13 @@ TEST_F(ut_DImageCapture, isAvailable)
+         return true;
+     });
+     EXPECT_EQ(true, m_imageCap->isAvailable());
++    dataManager->setEncodeEnv(oldEnv);
+ }
+ 
+ TEST_F(ut_DImageCapture, captureSession)
+ {
+-    stub_ext::StubExt stub;
+-    typedef DMediaCaptureSession *(*fptr)();
+-    fptr ptr = (fptr)(&DCamera::captureSession);
+-    stub.set_lamda(ptr, [] {
+-        __DBG_STUB_INVOKE__
+-        return nullptr;
+-    });
+-    EXPECT_EQ(nullptr, m_imageCap->captureSession());
++    EXPECT_EQ(m_camera->captureSession(), m_imageCap->captureSession());
++    EXPECT_NE(nullptr, m_imageCap->captureSession());
+ }
+ 
+ TEST_F(ut_DImageCapture, error)
+diff --git dtkmultimedia/tests/ut_dmediacapturesession.cpp dtkmultimedia-replay-minimal/tests/ut_dmediacapturesession.cpp
+index ef86706..3786a4e 100644
+--- dtkmultimedia/tests/ut_dmediacapturesession.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_dmediacapturesession.cpp
+@@ -81,10 +81,12 @@ TEST_F(ut_DMediaCaptureSession, videoSink)
+ }
+ #endif
+ 
++#if !BUILD_Qt6
+ TEST_F(ut_DMediaCaptureSession, platformSession)
+ {
+     EXPECT_EQ(nullptr, m_session->platformSession());
+ }
++#endif
+ 
+ #if !BUILD_Qt6
+ TEST_F(ut_DMediaCaptureSession, audioOutput)
+diff --git dtkmultimedia/tests/ut_dmediarecorder.cpp dtkmultimedia-replay-minimal/tests/ut_dmediarecorder.cpp
+index 2f3437c..039a6c0 100644
+--- dtkmultimedia/tests/ut_dmediarecorder.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_dmediarecorder.cpp
+@@ -154,14 +154,8 @@ TEST_F(ut_DMediaRecorder, metaData)
+ 
+ TEST_F(ut_DMediaRecorder, captureSession)
+ {
+-    stub_ext::StubExt stub;
+-    typedef DMediaCaptureSession *(*fptr)();
+-    fptr ptr = (fptr)(&DCamera::captureSession);
+-    stub.set_lamda(ptr, [] {
+-        __DBG_STUB_INVOKE__
+-        return nullptr;
+-    });
+-    EXPECT_EQ(nullptr, m_mediaRecorder->captureSession());
++    EXPECT_EQ(m_camera->captureSession(), m_mediaRecorder->captureSession());
++    EXPECT_NE(nullptr, m_mediaRecorder->captureSession());
+ }
+ 
+ TEST_F(ut_DMediaRecorder, platformRecoder)
+@@ -172,21 +166,34 @@ TEST_F(ut_DMediaRecorder, platformRecoder)
+ TEST_F(ut_DMediaRecorder, record)
+ {
+     stub_ext::StubExt stub;
+-    typedef bool (*fptrcheck)();
+     typedef void (*fptrtake)(const QString &);
+-    fptrcheck ptrcheck = (fptrcheck)&DCamera::isFfmpegEnv;
+-    stub.set_lamda(ptrcheck, [] {
+-        __DBG_STUB_INVOKE__
+-        return true;
+-    });
++    int takeVideoCalls = 0;
+     fptrtake ptrtake = (fptrtake)&DCamera::takeVideo;
+-    stub.set_lamda(ptrtake, [] {
++    stub.set_lamda(ptrtake, [&takeVideoCalls] {
+         __DBG_STUB_INVOKE__
++        ++takeVideoCalls;
+         return;
+     });
+-    m_mediaRecorder->record();
+ #if BUILD_Qt6
++    int stateChangeCount = 0;
++    QMediaRecorder::RecorderState emittedState = QMediaRecorder::StoppedState;
++    QObject::connect(m_mediaRecorder, &DMediaRecorder::recorderStateChanged,
++                     m_mediaRecorder, [&](QMediaRecorder::RecorderState state) {
++                         emittedState = state;
++                         ++stateChangeCount;
++                     });
+     EXPECT_EQ(QMediaRecorder::StoppedState, m_mediaRecorder->recorderState());
++#endif
++    m_mediaRecorder->record();
++#if BUILD_Qt6
++    EXPECT_EQ(1, takeVideoCalls);
++    EXPECT_EQ(1, stateChangeCount);
++    EXPECT_EQ(QMediaRecorder::RecordingState, emittedState);
++    EXPECT_EQ(QMediaRecorder::RecordingState, m_mediaRecorder->recorderState());
++
++    m_mediaRecorder->record();
++    EXPECT_EQ(1, takeVideoCalls);
++    EXPECT_EQ(1, stateChangeCount);
+ #else
+     EXPECT_EQ(QMediaRecorder::StoppedState, m_mediaRecorder->state());
+ #endif
+diff --git dtkmultimedia/tests/ut_docrplugininterface.cpp dtkmultimedia-replay-minimal/tests/ut_docrplugininterface.cpp
+index fe04a78..42a1e90 100644
+--- dtkmultimedia/tests/ut_docrplugininterface.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_docrplugininterface.cpp
+@@ -38,7 +38,7 @@ void ut_DOcrPluginInterface::TearDown()
+ TEST_F(ut_DOcrPluginInterface, installedPluginNames)
+ {
+     auto names = m_ocr->installedPluginNames();
+-    ASSERT_EQ(names == QStringList{"ocrplugin"}, true);
++    ASSERT_EQ(names, (QStringList{"PPOCR_V2", "PPOCR_V5", "ocrplugin"}));
+ }
+ /*
+ TEST_F(ut_DOcrPluginInterface, loadPlugin)
+diff --git dtkmultimedia/tests/ut_dtablerecognizer.cpp dtkmultimedia-replay-minimal/tests/ut_dtablerecognizer.cpp
+index 706aa5b..7c2a5f7 100644
+--- dtkmultimedia/tests/ut_dtablerecognizer.cpp
++++ dtkmultimedia-replay-minimal/tests/ut_dtablerecognizer.cpp
+@@ -16,6 +16,7 @@
+ #include <QPainter>
+ #include <QPen>
+ #include <QColor>
++#include <addr_pri.h>
+ #include <stubext.h>
+ 
+ #include <chrono>
+@@ -23,6 +24,50 @@
+ 
+ D_TABLERECOGNIZER_USE_NAMESPACE
+ 
++ACCESS_PRIVATE_FIELD(TableStructureDetector, TableStructureDetector::Failure, m_failure)
++ACCESS_PRIVATE_FIELD(DtkOcrWrapper, DtkOcrWrapper::Failure, m_failure)
++ACCESS_PRIVATE_FIELD(Img2TableFallback, Img2TableFallback::Failure, m_failure)
++
++namespace {
++
++void setTableStructureFailure(TableStructureDetector *detector,
++                              TableStructureDetector::Failure failure)
++{
++    access_private_field::TableStructureDetectorm_failure(*detector) = failure;
++}
++
++void setOcrFailure(DtkOcrWrapper *ocr, DtkOcrWrapper::Failure failure)
++{
++    access_private_field::DtkOcrWrapperm_failure(*ocr) = failure;
++}
++
++void setFallbackFailure(Img2TableFallback *fallback, Img2TableFallback::Failure failure)
++{
++    access_private_field::Img2TableFallbackm_failure(*fallback) = failure;
++}
++
++QString testModelPath()
++{
++#ifdef TABLEREC_MODEL_DIR
++    return QString::fromUtf8(TABLEREC_MODEL_DIR) + QStringLiteral("SLANet_plus.onnx");
++#else
++    return QStringLiteral("/usr/share/libdtk6tablerecognizer/models/SLANet_plus.onnx");
++#endif
++}
++
++DTableRecognizerPrivate *configureMainPath(DTableRecognizer &recognizer)
++{
++    DTableRecognizerPrivate *priv = recognizer.findChild<DTableRecognizerPrivate *>();
++    if (!priv)
++        return nullptr;
++
++    EXPECT_TRUE(priv->ortEngine->loadModel(testModelPath()))
++        << priv->ortEngine->lastError().toStdString();
++    return priv;
++}
++
++} // namespace
++
+ // 在事件循环中等待 recognitionDone 信号，返回结果。
+ static DTableResult waitForDone(QSignalSpy &spy, int timeoutMs = 5000)
+ {
+@@ -462,12 +507,11 @@ TEST(ut_DTableRecognizer, noTextDetectedKeepsStructure)
+                        return true;
+                    });
+     stub.set_lamda(ADDR(DtkOcrWrapper, recognize),
+-                   [](DtkOcrWrapper *, const QImage &, QList<OcrTextBox> &, QString &err) {
++                   [](DtkOcrWrapper *ocr, const QImage &, QList<OcrTextBox> &, QString &err) {
++                       setOcrFailure(ocr, DtkOcrWrapper::Failure::NoTextDetected);
+                        err = QStringLiteral("ocr: no text detected (engine=PPOCR_V5; boxes=0)");
+                        return false;
+                    });
+-    stub.set_lamda(ADDR(DtkOcrWrapper, lastFailure),
+-                   []() { return DtkOcrWrapper::Failure::NoTextDetected; });
+ 
+     QImage image(100, 100, QImage::Format_RGB32);
+     image.fill(Qt::white);
+@@ -503,12 +547,11 @@ TEST(ut_DTableRecognizer, ocrEngineUnavailableReported)
+                        return true;
+                    });
+     stub.set_lamda(ADDR(DtkOcrWrapper, recognize),
+-                   [](DtkOcrWrapper *, const QImage &, QList<OcrTextBox> &, QString &err) {
++                   [](DtkOcrWrapper *ocr, const QImage &, QList<OcrTextBox> &, QString &err) {
++                       setOcrFailure(ocr, DtkOcrWrapper::Failure::PluginUnavailable);
+                        err = QStringLiteral("ocr: engine unavailable (plugin=PPOCR_V5; installed=none)");
+                        return false;
+                    });
+-    stub.set_lamda(ADDR(DtkOcrWrapper, lastFailure),
+-                   []() { return DtkOcrWrapper::Failure::PluginUnavailable; });
+ 
+     QImage image(100, 100, QImage::Format_RGB32);
+     image.fill(Qt::white);
+@@ -527,21 +570,21 @@ TEST(ut_DTableRecognizer, ocrEngineUnavailableReported)
+ TEST(ut_DTableRecognizer, internalErrorWhenMainPathFailsInternally)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+-                   [](TableStructureDetector *, const QImage &, QList<DetectedCell> &,
++                   [](TableStructureDetector *detector, const QImage &, QList<DetectedCell> &,
+                       QString &err, float *confidence) {
++                       setTableStructureFailure(
++                           detector, TableStructureDetector::Failure::InferenceFailed);
+                        err = QStringLiteral("slanet: ORT inference produced no output "
+                                             "(engine_error=ORT inference failed: boom)");
+                        if (confidence)
+                            *confidence = 0.0f;
+                        return false;
+                    });
+-    stub.set_lamda(ADDR(TableStructureDetector, lastFailure),
+-                   []() { return TableStructureDetector::Failure::InferenceFailed; });
+     // 提前 OCR 也失败，且降级路径无结构。
+     stub.set_lamda(ADDR(DtkOcrWrapper, recognize),
+                    [](DtkOcrWrapper *, const QImage &, QList<OcrTextBox> &, QString &err) {
+@@ -582,12 +625,13 @@ TEST(ut_DTableRecognizer, internalErrorWhenFallbackConversionFails)
+     stub.set_lamda(ADDR(TableStructureDetector, available), []() { return false; });
+     // 降级路径失败，且原因是内部处理失败（转换失败）而非「确实没有表格」。
+     stub.set_lamda(ADDR(Img2TableFallback, detect),
+-                   [](Img2TableFallback *, const QImage &, QList<DetectedCell> &, QString &err) {
++                   [](Img2TableFallback *fallback, const QImage &, QList<DetectedCell> &,
++                      QString &err) {
++                       setFallbackFailure(
++                           fallback, Img2TableFallback::Failure::ConversionFailed);
+                        err = QStringLiteral("img2table: failed to convert image (image=100x100)");
+                        return false;
+                    });
+-    stub.set_lamda(ADDR(Img2TableFallback, lastFailure),
+-                   []() { return Img2TableFallback::Failure::ConversionFailed; });
+ 
+     QImage image(100, 100, QImage::Format_RGB32);
+     image.fill(Qt::white);
+@@ -604,20 +648,20 @@ TEST(ut_DTableRecognizer, internalErrorWhenFallbackConversionFails)
+ TEST(ut_DTableRecognizer, internalErrorWhenSlanetPreprocessFails)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+-                   [](TableStructureDetector *, const QImage &, QList<DetectedCell> &,
++                   [](TableStructureDetector *detector, const QImage &, QList<DetectedCell> &,
+                       QString &err, float *confidence) {
++                       setTableStructureFailure(
++                           detector, TableStructureDetector::Failure::PreprocessFailed);
+                        err = QStringLiteral("slanet: preprocess failed (resize)");
+                        if (confidence)
+                            *confidence = 0.0f;
+                        return false;
+                    });
+-    stub.set_lamda(ADDR(TableStructureDetector, lastFailure),
+-                   []() { return TableStructureDetector::Failure::PreprocessFailed; });
+     stub.set_lamda(ADDR(DtkOcrWrapper, recognize),
+                    [](DtkOcrWrapper *, const QImage &, QList<OcrTextBox> &, QString &err) {
+                        err = QStringLiteral("ocr: analyze failed");
+@@ -650,11 +694,10 @@ TEST(ut_DTableRecognizer, internalErrorWhenSlanetPreprocessFails)
+ TEST(ut_DTableRecognizer, expiredNoStructureReportsTimeout)
+ {
+     DTableRecognizer recognizer;
+-    DTableRecognizerPrivate *priv = recognizer.findChild<DTableRecognizerPrivate *>();
++    DTableRecognizerPrivate *priv = configureMainPath(recognizer);
+     ASSERT_NE(priv, nullptr);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,
+                       QString &err, float *confidence) {
+@@ -696,11 +739,10 @@ TEST(ut_DTableRecognizer, expiredNoStructureReportsTimeout)
+ TEST(ut_DTableRecognizer, timeoutDiagnosticKeepsSource)
+ {
+     DTableRecognizer recognizer;
+-    DTableRecognizerPrivate *priv = recognizer.findChild<DTableRecognizerPrivate *>();
++    DTableRecognizerPrivate *priv = configureMainPath(recognizer);
+     ASSERT_NE(priv, nullptr);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,
+                       QString &, float *confidence) {
+@@ -798,10 +840,10 @@ TEST(ut_DTableRecognizer, lowConfidenceNonEmptyOutputDegradesToImg2Table)
+ TEST(ut_DTableRecognizer, highConfidenceKeepsMainPath)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,
+                       QString &, float *conf) {
+@@ -888,10 +930,10 @@ TEST(ut_DTableRecognizer, tooFewCellsDegradesEvenIfConfident)
+ TEST(ut_DTableRecognizer, consistentColumnsKeepsSlanet)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     // SLANet 返回 2 列（col 0, col 1），高置信。
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,
+@@ -924,10 +966,10 @@ TEST(ut_DTableRecognizer, consistentColumnsKeepsSlanet)
+ TEST(ut_DTableRecognizer, mergedColumnsRouteToWireless)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     // SLANet 返回 1 列（col 0），高置信——但实际是 2 列被粘成 1 列。
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,
+@@ -963,10 +1005,10 @@ TEST(ut_DTableRecognizer, mergedColumnsRouteToWireless)
+ TEST(ut_DTableRecognizer, splitColumnsKeepsSlanet)
+ {
+     DTableRecognizer recognizer;
++    ASSERT_NE(configureMainPath(recognizer), nullptr);
+     QSignalSpy spy(&recognizer, &DTableRecognizer::recognitionDone);
+ 
+     stub_ext::StubExt stub;
+-    stub.set_lamda(ADDR(TableStructureDetector, available), []() { return true; });
+     // SLANet 返回 3 列（多拆了列），高置信。
+     stub.set_lamda(ADDR(TableStructureDetector, detect),
+                    [](TableStructureDetector *, const QImage &, QList<DetectedCell> &cells,

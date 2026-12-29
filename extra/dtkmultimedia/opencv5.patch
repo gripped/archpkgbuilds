@@ -1,0 +1,69 @@
+diff --git a/src/ocr/CMakeLists.txt b/src/ocr/CMakeLists.txt
+index 0a4443f..e271234 100644
+--- a/src/ocr/CMakeLists.txt
++++ b/src/ocr/CMakeLists.txt
+@@ -26,7 +26,7 @@ add_library(${BIN_NAME} SHARED
+ include_directories(interface)
+ include_directories(ppocr)
+ 
+-pkg_check_modules(InferenceEngine REQUIRED ncnn opencv_mobile)
++pkg_check_modules(InferenceEngine REQUIRED ncnn opencv5)
+ find_package(OpenMP)
+ if(OPENMP_FOUND)
+     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fopenmp")
+diff --git a/src/ocr/ppocr/postprocess_op.h b/src/ocr/ppocr/postprocess_op.h
+index 2f0ab72..e63e11a 100644
+--- a/src/ocr/ppocr/postprocess_op.h
++++ b/src/ocr/ppocr/postprocess_op.h
+@@ -16,6 +16,9 @@
+ #define POSTPROCESS_OP_H
+ 
+ #include <opencv2/core.hpp>
++#if CV_VERSION_MAJOR >= 5
++#include <opencv2/geometry/2d.hpp>
++#endif
+ #include <opencv2/highgui.hpp>
+ #include <opencv2/imgproc.hpp>
+ #include <chrono>
+diff --git a/src/ocr/ppocr/utility.h b/src/ocr/ppocr/utility.h
+index cb4b099..f52d0ca 100644
+--- a/src/ocr/ppocr/utility.h
++++ b/src/ocr/ppocr/utility.h
+@@ -28,6 +28,9 @@
+ #include <numeric>
+ 
+ #include <opencv2/core.hpp>
++#if CV_VERSION_MAJOR >= 5
++#include <opencv2/geometry/2d.hpp>
++#endif
+ #include <opencv2/highgui.hpp>
+ #include <opencv2/imgproc.hpp>
+ 
+diff --git a/src/tablerecognizer/CMakeLists.txt b/src/tablerecognizer/CMakeLists.txt
+index de2e882..56aa58c 100644
+--- a/src/tablerecognizer/CMakeLists.txt
++++ b/src/tablerecognizer/CMakeLists.txt
+@@ -13,8 +13,8 @@ include_directories(../../include/dtktablerecognizer)
+ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Concurrent)
+ find_package(PkgConfig REQUIRED)
+ 
+-# OpenCV：与主项目一致使用 pkg_check_modules(opencv_mobile)。
+-pkg_check_modules(OPENCV REQUIRED IMPORTED_TARGET opencv_mobile)
++# OpenCV：与主项目一致使用 pkg_check_modules(opencv5)。
++pkg_check_modules(OPENCV REQUIRED IMPORTED_TARGET opencv5)
+ 
+ # dtkocr：OCR 插件库，提供 DOcr。它与本模块同源构建，直接链接项目内的
+ # dtk6ocr target，避免依赖同源产物 libdtk6ocr-dev 造成构建自依赖。
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 8d9ca69..a1fb93e 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -70,7 +70,7 @@ if (NOT ENABLE_Qt6)
+     find_package(Qt5X11Extras)
+ endif()
+ pkg_check_modules(Gst REQUIRED IMPORTED_TARGET gobject-2.0)
+-pkg_check_modules(InferenceEngine REQUIRED ncnn opencv_mobile)
++pkg_check_modules(InferenceEngine REQUIRED ncnn opencv5)
+ 
+ set(TARGET_LIBS Xtst
+     Qt${QT_VERSION_MAJOR}::Widgets

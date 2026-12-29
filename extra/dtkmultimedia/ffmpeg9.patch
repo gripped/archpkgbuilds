@@ -1,0 +1,142 @@
+diff --git a/src/multimedia/camera/libcam/libcam_encoder/encoder.c b/src/multimedia/camera/libcam/libcam_encoder/encoder.c
+index ab70b5e..523c00d 100644
+--- a/src/multimedia/camera/libcam/libcam_encoder/encoder.c
++++ b/src/multimedia/camera/libcam/libcam_encoder/encoder.c
+@@ -260,7 +260,21 @@ void /*__attribute__ ((destructor))*/ gviewencoder_fini()
+  */
+ static int encoder_check_audio_sample_fmt(AVCodec *codec, enum AVSampleFormat sample_fmt)
+ {
++#if LIBAVCODEC_VER_AT_LEAST(63, 0)
++	const void *configs = NULL;
++	const enum AVSampleFormat *p;
++
++	if (!getLoadLibsInstance()->m_avcodec_get_supported_config ||
++	    getLoadLibsInstance()->m_avcodec_get_supported_config(
++	        NULL, codec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &configs, NULL) < 0)
++		return 0;
++
++	p = configs;
++	if (!p)
++		return 1;
++#else
+ 	const enum AVSampleFormat *p = codec->sample_fmts;
++#endif
+ 
+ 	while (*p != AV_SAMPLE_FMT_NONE)
+ 	{
+@@ -286,10 +300,23 @@ static int select_sample_rate(const AVCodec *codec, int sample_rate)
+ 	const int *p;
+  	int best_samplerate = 0;
+ 
++#if LIBAVCODEC_VER_AT_LEAST(63, 0)
++	const void *configs = NULL;
++
++	if (!getLoadLibsInstance()->m_avcodec_get_supported_config ||
++	    getLoadLibsInstance()->m_avcodec_get_supported_config(
++	        NULL, codec, AV_CODEC_CONFIG_SAMPLE_RATE, 0, &configs, NULL) < 0)
++		return sample_rate;
++
++	p = configs;
++	if (!p)
++		return sample_rate;
++#else
+ 	if (!codec->supported_samplerates)
+ 		return sample_rate;
+ 
+ 	p = codec->supported_samplerates;
++#endif
+ 	while (*p) 
+ 	{
+ 		if (*p == sample_rate)
+diff --git a/src/multimedia/camera/libcam/load_libs.c b/src/multimedia/camera/libcam/load_libs.c
+index 1427481..216300f 100644
+--- a/src/multimedia/camera/libcam/load_libs.c
++++ b/src/multimedia/camera/libcam/load_libs.c
+@@ -134,6 +134,11 @@ static LoadLibs *newClass(void)
+     PrintError();
+     pLibs->m_av_codec_is_encoder = (uos_av_codec_is_encoder)dlsym(handle, "av_codec_is_encoder");
+     PrintError();
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++    pLibs->m_avcodec_get_supported_config =
++        (uos_avcodec_get_supported_config)dlsym(handle, "avcodec_get_supported_config");
++    PrintError();
++#endif
+ 
+     //libffmpegthumbnailer
+     void *handle2 = dlopen(g_ldnames.chFfmpegthumbnailer/*"libffmpegthumbnailer.so.4"*/,RTLD_LAZY);
+diff --git a/src/multimedia/camera/libcam/load_libs.h b/src/multimedia/camera/libcam/load_libs.h
+index 60f6b2d..89bf5eb 100644
+--- a/src/multimedia/camera/libcam/load_libs.h
++++ b/src/multimedia/camera/libcam/load_libs.h
+@@ -55,6 +55,11 @@ typedef void (*uos_av_packet_rescale_ts)(AVPacket *pkt, AVRational tb_src, AVRat
+ typedef void (*uos_av_init_packet)(AVPacket *pkt);
+ //AVPacket *av_packet_alloc(void);
+ typedef AVPacket *(*uos_av_packet_alloc)(void);
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++typedef int (*uos_avcodec_get_supported_config)(const AVCodecContext *avctx, const AVCodec *codec,
++                                                 enum AVCodecConfig config, unsigned flags,
++                                                 const void **out_configs, int *out_num_configs);
++#endif
+ 
+ typedef video_thumbnailer *(*uos_video_thumbnailer)();
+ typedef void (*uos_video_thumbnailer_destroy)(video_thumbnailer *thumbnailer);
+@@ -112,6 +117,9 @@ typedef struct _LoadLibs
+     uos_av_packet_rescale_ts m_av_packet_rescale_ts;
+     uos_av_init_packet m_av_init_packet;
+     uos_av_packet_alloc m_av_packet_alloc;
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++    uos_avcodec_get_supported_config m_avcodec_get_supported_config;
++#endif
+ 
+     uos_av_codec_is_encoder m_av_codec_is_encoder;
+     uos_avcodec_is_open m_avcodec_is_open;
+diff --git a/src/multimedia/ffmpeg/daudioencoderinterface.cpp b/src/multimedia/ffmpeg/daudioencoderinterface.cpp
+index 9d1511a..2640aa7 100644
+--- a/src/multimedia/ffmpeg/daudioencoderinterface.cpp
++++ b/src/multimedia/ffmpeg/daudioencoderinterface.cpp
+@@ -301,7 +301,20 @@ bool DAudioEncoderInterface::openOutputAudioCtx()
+     d->audioOutCodecCtx->channel_layout = d->d_av_get_default_channel_layout(d->channels);
+ #endif
+     d->audioOutCodecCtx->sample_rate = d->sampleRate;
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++    const void *configs = nullptr;
++    if (!d->d_avcodec_get_supported_config ||
++        d->d_avcodec_get_supported_config(nullptr, audioOutCodec,
++                                          AV_CODEC_CONFIG_SAMPLE_FORMAT, 0,
++                                          &configs, nullptr) < 0) {
++        qCritical("Fail to get supported audio sample formats.");
++        return false;
++    }
++    d->audioOutCodecCtx->sample_fmt =
++            configs ? *static_cast<const enum AVSampleFormat *>(configs) : AV_SAMPLE_FMT_FLTP;
++#else
+     d->audioOutCodecCtx->sample_fmt = audioOutCodec->sample_fmts[0];   //for aac , there is AV_SAMPLE_FMT_FLTP =8
++#endif
+     d->audioOutCodecCtx->bit_rate = d->bitRateAdaptation();
+     d->audioOutCodecCtx->time_base.num = 1;
+     d->audioOutCodecCtx->time_base.den = d->audioOutCodecCtx->sample_rate;
+@@ -570,6 +583,10 @@ bool DAudioEncoderInterface::loadFunction()
+     d->d_av_packet_free = reinterpret_cast<decltype(av_packet_free) *>(d->libavcodec.resolve("av_packet_free"));
+     d->d_avcodec_receive_packet = reinterpret_cast<decltype(avcodec_receive_packet) *>(d->libavcodec.resolve("avcodec_receive_packet"));
+     d->d_avcodec_free_context = reinterpret_cast<decltype(avcodec_free_context) *>(d->libavcodec.resolve("avcodec_free_context"));
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++    d->d_avcodec_get_supported_config = reinterpret_cast<decltype(avcodec_get_supported_config) *>(
++            d->libavcodec.resolve("avcodec_get_supported_config"));
++#endif
+ 
+ #if LIBSWRESAMPLE_VERSION_INT >= AV_VERSION_INT(4, 5, 100)
+     d->d_swr_alloc_set_opts2 = reinterpret_cast<decltype(swr_alloc_set_opts2) *>(d->libswresample.resolve("swr_alloc_set_opts2"));
+diff --git a/src/multimedia/ffmpeg/daudioencoderinterface_p.h b/src/multimedia/ffmpeg/daudioencoderinterface_p.h
+index ea77c4a..2a1841d 100644
+--- a/src/multimedia/ffmpeg/daudioencoderinterface_p.h
++++ b/src/multimedia/ffmpeg/daudioencoderinterface_p.h
+@@ -73,6 +73,9 @@ private:
+     decltype(av_packet_free) *d_av_packet_free { nullptr };
+     decltype(av_packet_unref) *d_av_packet_unref { nullptr };
+     decltype(avcodec_free_context) *d_avcodec_free_context { nullptr };
++#if LIBAVCODEC_VERSION_MAJOR >= 63
++    decltype(avcodec_get_supported_config) *d_avcodec_get_supported_config { nullptr };
++#endif
+ 
+ #if LIBSWRESAMPLE_VERSION_INT >= AV_VERSION_INT(4, 5, 100)
+     decltype(swr_alloc_set_opts2) *d_swr_alloc_set_opts2 { nullptr };
