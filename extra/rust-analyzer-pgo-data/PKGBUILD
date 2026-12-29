@@ -1,0 +1,75 @@
+# Maintainer: Daniel M. Capella <polyzen@archlinux.org>
+# Maintainer: Orhun Parmaksız <orhun@archlinux.org>
+# Maintainer: DeepChirp <deepchirp@archlinux.org>
+# Contributor: Sergey A. <murlakatamenka@disroot.org>
+
+_pkgname=rust-analyzer
+pkgname=$_pkgname-pgo-data
+_pkgver=2026-12-21
+pkgver=${_pkgver//-/}
+# PGO training crate version from upstream release workflow:
+# https://github.com/rust-lang/rust-analyzer/blob/master/.github/workflows/release.yaml
+_clapver=4.5.36
+pkgrel=1
+pkgdesc="PGO profile used to build $_pkgname"
+arch=(x86_64)
+url=https://rust-analyzer.github.io/
+license=('MIT OR Apache-2.0')
+makedepends=(
+  cargo
+  git
+  jemalloc
+  llvm
+  rust-src
+)
+source=("git+https://github.com/rust-lang/$_pkgname.git#tag=$_pkgver"
+        "clap-$_clapver.tar.gz::https://github.com/clap-rs/clap/archive/refs/tags/v$_clapver.tar.gz")
+b2sums=('815164995ecfb30897477c601d8729ea08e9ac169fb16adb601d1fd35e1df068af0e67aa38cd4cf47fe784319e35270cb605193db27c868e628090f3d19e9ef5'
+        '2924b19ea289fd60fb6ff6705427fc638a75ae64df1992c7ed9ce6a9f503f762e199d3b5a445fbbdd86bb8caf3b4aa359216fc70a48cc5ccfc2902c7d855d729')
+
+prepare() {
+  cd "$srcdir/$_pkgname"
+  cargo fetch --locked --target host-tuple
+
+  cd "$srcdir/clap-$_clapver"
+  cargo fetch --locked --target host-tuple
+}
+
+build() {
+  # Use LTO
+  export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+
+  # Use debug
+  export CARGO_PROFILE_RELEASE_DEBUG=2
+
+  # Link against system library
+  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
+
+  # Keep cargo offline during PGO training
+  export CARGO_NET_OFFLINE=true
+
+  # Set release version string
+  export CFG_RELEASE=$_pkgver
+
+  mkdir -p "$srcdir/$_pkgname-pgo"
+
+  # Pass --target to avoid instrumenting build scripts and proc-macros
+  local _target=$(rustc --print host-tuple)
+
+  cd $_pkgname
+  # Enable jemalloc to match upstream Linux glibc releases:
+  # https://github.com/rust-lang/rust-analyzer/pull/21392
+  RUSTFLAGS="$RUSTFLAGS -Cprofile-generate=$srcdir/$_pkgname-pgo" \
+    cargo build --frozen --release --target "$_target" -p rust-analyzer --bin rust-analyzer --features jemalloc
+
+  # Disable ASLR so indirect call targets resolve when merging across processes
+  setarch -R "target/$_target/release/rust-analyzer" analysis-stats -q --run-all-ide-things "$srcdir/clap-$_clapver"
+
+  llvm-profdata merge "$srcdir/$_pkgname-pgo"/*.profraw -o "$srcdir/$_pkgname-pgo/$_pkgname.profdata"
+}
+
+package() {
+  install -Dm644 "$srcdir/$_pkgname-pgo/$_pkgname.profdata" -t "$pkgdir/usr/lib/pgo-data/$_pkgname/"
+  install -Dm644 "$srcdir/$_pkgname/LICENSE-MIT" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
