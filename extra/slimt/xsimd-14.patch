@@ -1,0 +1,59 @@
+diff --git a/slimt/qmm/Gemmology.cc b/slimt/qmm/Gemmology.cc
+index 3df9674..407fd71 100644
+--- a/slimt/qmm/Gemmology.cc
++++ b/slimt/qmm/Gemmology.cc
+@@ -68,7 +68,7 @@ template void Engine<xsimd::sse2>::SelectColumnsB(const int8_t*, int8_t*,
+ 
+ template void Engine<xsimd::sse2>::Shift::Multiply(
+     const uint8_t*, const int8_t*, size_t, size_t, size_t,
+-    gemmology::callbacks::UnquantizeAndAddBiasAndWrite);
++    gemmology::callbacks::UnquantizeAndAddBiasAndWrite, gemmology::SequentialExecutionEngine&);
+ template void Engine<xsimd::sse2>::Shift::PrepareBias(
+     const int8_t*, size_t, size_t,
+     gemmology::callbacks::UnquantizeAndAddBiasAndWrite);
+diff --git a/slimt/qmm/Gemmology.inl.cc b/slimt/qmm/Gemmology.inl.cc
+index 5c01441..94fcf82 100644
+--- a/slimt/qmm/Gemmology.inl.cc
++++ b/slimt/qmm/Gemmology.inl.cc
+@@ -109,11 +109,12 @@ Tensor affine_with_select<Provider::Gemmology>(
+   float unquant_multiplier = 1.0F / (a_quant * b_quant);
+   auto multiply_callback = gemmology::callbacks::UnquantizeAndAddBiasAndWrite(
+       unquant_multiplier, selected_bias.data<float>(), y.data<float>());
++  gemmology::SequentialExecutionEngine execution_engine;
+   auto Multiply = GEMMOLOGY_DISPATCH(Shift::Multiply);        // NOLINT
+   Multiply(                                                   //
+       prepared_A.data<uint8_t>(), selected_B.data<int8_t>(),  //
+       A_rows, width, selected_B_cols,                         //
+-      multiply_callback                                       //
++      multiply_callback, execution_engine                     //
+   );
+ 
+   return y;
+@@ -179,11 +180,12 @@ Tensor affine<Provider::Gemmology>(const Tensor& x, const Tensor& W,
+   float unquant_multiplier = 1.0F / (a_quant * b_quant);
+   auto multiply_callback = gemmology::callbacks::UnquantizeAndAddBiasAndWrite(
+       unquant_multiplier, prepared_bias.data<float>(), y.data<float>());
++  gemmology::SequentialExecutionEngine execution_engine;
+   auto Multiply = GEMMOLOGY_DISPATCH(Shift::Multiply);  // NOLINT
+   Multiply(                                             //
+       prepared_A.data<uint8_t>(), B.data<int8_t>(),     //
+       A_rows, width, B_cols,                            //
+-      multiply_callback                                 //
++      multiply_callback, execution_engine               //
+   );
+ 
+   return y;
+@@ -253,11 +255,12 @@ Tensor dot<Provider::Gemmology>(const Tensor& x, const Tensor& W, float a_quant,
+   float unquant_multiplier = 1.0F / (a_quant * b_quant);
+   auto multiply_callback = gemmology::callbacks::UnquantizeAndAddBiasAndWrite(
+       unquant_multiplier, prepared_bias.data<float>(), y.data<float>());
++  gemmology::SequentialExecutionEngine execution_engine;
+   auto Multiply = GEMMOLOGY_DISPATCH(Shift::Multiply);  // NOLINT
+   Multiply(                                             //
+       prepared_A.data<uint8_t>(), B.data<int8_t>(),     //
+       A_rows, width, B_cols,                            //
+-      multiply_callback                                 //
++      multiply_callback, execution_engine               //
+   );
+ 
+   return y;

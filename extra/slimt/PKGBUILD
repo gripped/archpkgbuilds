@@ -1,0 +1,61 @@
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+
+pkgname=slimt
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Inference slice of marian for bergamot's tiny11 models"
+arch=(x86_64)
+url='https://github.com/jerinphilip/slimt'
+license=(GPL-2.0-or-later)
+depends=(
+  cblas
+  glibc
+  libgcc
+  libstdc++
+  pcre2
+  sentencepiece
+)
+makedepends=(
+  cmake
+  git
+  xsimd
+)
+source=(
+  git+https://github.com/jerinphilip/slimt#tag=v$pkgver
+  git+https://github.com/mozilla/gemmology.git
+  link-cblas.patch
+  xsimd-14.patch
+)
+sha256sums=('0de41b1676e0238522c5e4d426af585d2635aaf50f4165ef3dbc4a466046fb5f'
+            'SKIP'
+            '167812db869076b8e51a28cdde4fa38fff6be9dd5cdc78a3f42363c9d7676969'
+            '9dc44c2eccb1081051dae813e0bb87b1f5060720cbe20117409537e15b723cc3')
+
+prepare() {
+  cd slimt
+  sed -e '/-Werror/d' -i CMakeLists.txt
+
+  git submodule set-url 3rd-party/gemmology "$srcdir"/gemmology
+  git -c protocol.file.allow=always submodule update --init 3rd-party/gemmology
+
+# Fix cblas linking
+  patch -p1 -i ../link-cblas.patch
+
+# Support XSIMD 14
+  patch -p1 -i ../xsimd-14.patch
+  cd 3rd-party/gemmology
+  git checkout 38ec34f1d38e877184b5b3ce0153adeec85bf35f
+}
+
+build() {
+  cmake -B build -S slimt \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DUSE_BUILTIN_SENTENCEPIECE=OFF \
+    -DUSE_SSE2=ON \
+    -DBUILD_STATIC=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
