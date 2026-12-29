@@ -5,7 +5,7 @@ pkgbase=xorg-server
 pkgname=('xorg-server' 'xorg-server-xephyr' 'xorg-server-xvfb' 'xorg-server-xnest'
          'xorg-server-common' 'xorg-server-devel' 'xorg-server-src')
 pkgver=26.1.0
-pkgrel=4
+pkgrel=5
 arch=('x86_64')
 license=('LicenseRef-Adobe-Display-PostScript'
          'BSD-3-Clause' 
@@ -34,6 +34,7 @@ makedepends=('xorgproto' 'pixman' 'libx11' 'mesa' 'mesa-libgl' 'xtrans'
 source=(${pkgbase}::git+https://gitlab.freedesktop.org/xorg/xserver.git?signed#tag=${pkgbase}-${pkgver}
         xvfb-run # with updates from FC master
         xvfb-run.1
+        fix-setscreensize-double-translation-2497.patch
 )
 # validpgpkeys=('3C2C43D9447D5938EF4551EBE23B7E70B467F0BF'  # Peter Hutterer (Who-T) <office@who-t.net>
               # '67DC86F2623FC5FD4BB5225D14706DBE1E4B4540'  # Olivier Fourdan <fourdan@xfce.org>
@@ -42,7 +43,14 @@ source=(${pkgbase}::git+https://gitlab.freedesktop.org/xorg/xserver.git?signed#t
 validpgpkeys=('3AB285232C46AE43D8E192F4DAB0F78EA6E7E2D2') # Alan Coopersmith <alan.coopersmith@oracle.com>
 sha512sums=('8dfaca3786ea53044a5abcadefd818d7b650d3a5d76182e009e74105b437376c964d5621e86a7609e0ce6ac247371e3e62ee7d2d327b0d104598f2b22c7732f9'
             '672375cb5028ba9cda286e317d17bd8c9a9039483e7f79c21f223fd08ba07655729e9f59a082f4b8f5d8de45a77a9e9affce1002fb8c6657e26ef1a490654e49'
-            'de5e2cb3c6825e6cf1f07ca0d52423e17f34d70ec7935e9dd24be5fb9883bf1e03b50ff584931bd3b41095c510ab2aa44d2573fd5feaebdcb59363b65607ff22')
+            'de5e2cb3c6825e6cf1f07ca0d52423e17f34d70ec7935e9dd24be5fb9883bf1e03b50ff584931bd3b41095c510ab2aa44d2573fd5feaebdcb59363b65607ff22'
+            '2a8eeaf2431949afe494cd64abd2488a453adb3fcede0ec333222dc258fb1ccd821c927dcdec39369a7bf4a33101d8a5e8936d8069f0a901041a7bc55cfe233a')
+
+prepare() {
+  cd ${pkgbase}
+  # Applying https://gitlab.freedesktop.org/xorg/xserver/-/merge_requests/2497 while upstream evaluates it
+  patch -p1 -i ../fix-setscreensize-double-translation-2497.patch
+}
 
 build() {
   # Since pacman 5.0.2-2, hardened flags are now enabled in makepkg.conf
