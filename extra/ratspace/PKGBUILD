@@ -1,0 +1,45 @@
+# Maintainer: Orhun Parmaksız <orhun@archlinux.org>
+
+pkgname=ratspace
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="A terminal-first desktop environment with a built-in multiplexer"
+arch=('x86_64')
+url="https://ratspace.io"
+license=('MIT' 'Apache-2.0')
+depends=('fontconfig' 'glibc' 'libdrm' 'libgcc' 'libinput' 'libxkbcommon' 'mesa' 'seatd' 'systemd-libs' 'wayland' 'pixman')
+makedepends=('cargo' 'pkgconf')
+optdepends=('i3status: default status bar provider')
+backup=('etc/xdg/ratspace/ratspace.toml')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/orhun/$pkgname/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('d48704ffa88858e6f7a7d7d4b27ec52f40387eb2bdd371500eadf64075bd95fa')
+options=()
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export CFLAGS+=" -ffat-lto-objects"
+  cargo build --release --frozen --features tty
+}
+
+#check() {
+#  cd "$pkgname-$pkgver"
+#  export CARGO_TARGET_DIR="$srcdir/target"
+#  export CFLAGS+=" -ffat-lto-objects"
+#  cargo test --frozen --features tty -- --skip "components::explorer"
+#}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm 755 "$srcdir/target/release/$pkgname" -t "$pkgdir/usr/bin"
+  install -Dm 644 crates/ratspace/config/ratspace.toml -t "$pkgdir/etc/xdg/ratspace"
+  install -Dm 644 README.md -t "$pkgdir/usr/share/doc/$pkgname"
+  install -Dm 644 LICENSE-MIT -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+# vim: ts=2 sw=2 et:
