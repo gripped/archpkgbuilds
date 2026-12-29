@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=python-langsmith
-pkgver=0.16.11
+pkgver=0.18.2
 pkgrel=1
 pkgdesc="Client library to connect to the LangSmith Observability and Evaluation Platform"
 arch=('any')
@@ -74,21 +74,10 @@ optdepends=(
   'python-opentelemetry-exporter-otlp-proto-http: OpenTelemetry export support'
 )
 source=("git+https://github.com/langchain-ai/langsmith-python.git#tag=v$pkgver")
-sha512sums=('44ddd03c33177c4ee0ac83a9098a6b7703bd2a930953a7b5e1ecd552ff53e83c1e34eeba94522ab997fcb5a38b0f2cc26662c1a84e29e419566abb204e195e4b')
+sha512sums=('7434743a5bd52b8f6263e29250da0ba85ba75089636accdbe7f254446f10367e78f494d475d10e4ce960a181a23046345f7975ef27ed8e2831c169c1c14d5355')
 
 prepare() {
   cd langsmith-python
-
-  # uuid-utils 1.0 replaces timestamp/nanos with a single nanoseconds argument.
-  # https://github.com/aminalaee/uuid-utils/pull/194
-  sed -i \
-    -e '/seconds, nanos = _to_timestamp_and_nanos(nanoseconds)/d' \
-    -e 's/_uuid_utils_uuid7(timestamp=seconds, nanos=nanos)/_uuid_utils_uuid7(nanoseconds=nanoseconds)/' \
-    src/langsmith/_internal/_uuid.py
-  sed -i 's/uuid-utils>=0.12.0,<1.0/uuid-utils>=1.0.0,<2.0/' pyproject.toml
-
-  # Snapshot VCR pools before teardown; background uploads can add pools.
-  sed -i 's/self\._connection_pool_to_connections\.items()/self._connection_pool_to_connections.copy().items()/' conftest.py
 
   # Clear the replica test's cached endpoints after it restores the environment.
   sed -i '/^        session_names = \[call.kwargs\["session_name"\]/i\        ls_utils.get_env_var.cache_clear()' \
@@ -118,7 +107,8 @@ build() {
 check() {
   cd langsmith-python
 
-  # Evaluation/integration tests use live services; external/wrapper tests need unpackaged optional stacks.
+  # Evaluation/integration tests use live services; wrapper tests need unpackaged
+  # optional stacks, including the real Claude Agent SDK in two cases.
   # Prompt model round-trip cases need unpackaged langchain-anthropic/langchain-openai.
   # Benchmarks need optional benchmarking stacks and are not package tests.
   # Cap xdist on high-core build hosts to keep pytest-retry worker reporters reachable.
@@ -130,6 +120,8 @@ check() {
     --ignore=tests/integration_tests \
     --ignore=tests/unit_tests/wrappers/test_google_adk.py \
     --ignore=tests/unit_tests/wrappers/test_strands_agents.py \
+    --deselect='tests/unit_tests/wrappers/test_claude_agent_sdk_hooks.py::TestReceiveMessagesInstrumented::test_disabled_tracing_does_not_send_spans' \
+    --deselect='tests/unit_tests/wrappers/test_claude_agent_sdk_hooks.py::TestReceiveMessagesInstrumented::test_per_client_tracing' \
     --deselect='tests/unit_tests/test_client.py::test_pull_prompt[True-tools-manifest_data0]' \
     --deselect='tests/unit_tests/test_client.py::test_pull_prompt[True-structured-manifest_data1]' \
     --deselect='tests/unit_tests/test_client.py::test_pull_prompt[True-none-manifest_data2]' \
