@@ -1,0 +1,31 @@
+diff --git a/platform/xcb-window-manager.cpp b/platform/xcb-window-manager.cpp
+index 0ff91e8..abdcf40 100644
+--- a/platform/xcb-window-manager.cpp
++++ b/platform/xcb-window-manager.cpp
+@@ -381,7 +381,11 @@ bool XcbWindowManager::isFullscreen(const QString&wid)
+ void XcbWindowManager::moveWindowToDesktop(const QString& winId, const QString& currentDesktop, const QString& targetDesktop)
+ {
+     Q_UNUSED(currentDesktop)
++#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
++    KX11Extras::setOnDesktop(winId.toUInt(), targetDesktop.toUInt());
++#else
+     KWindowSystem::setOnDesktop(winId.toUInt(), targetDesktop.toUInt());
++#endif
+ }
+ 
+ QStringList XcbWindowManager::windowDesktops(const QString& winId)
+@@ -391,7 +395,13 @@ QStringList XcbWindowManager::windowDesktops(const QString& winId)
+         return {};
+     }
+     QStringList desktops;
+-    for (int i = 1; i <= KWindowSystem::numberOfDesktops(); i++) {
++    int numberOfDesktops;
++#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
++    numberOfDesktops = KX11Extras::numberOfDesktops();
++#else
++    numberOfDesktops = KWindowSystem::numberOfDesktops();
++#endif
++    for (int i = 1; i <= numberOfDesktops; i++) {
+         if (info.isOnDesktop(i)) {
+             desktops.append(QString::number(i));
+         }

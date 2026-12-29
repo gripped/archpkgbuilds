@@ -1,7 +1,7 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=ukui-quick
-pkgver=4.23.0.0
+pkgver=4.25.0.0
 pkgrel=1
 pkgdesc="Qt Quick framework and components for UKUI"
 arch=('x86_64')
@@ -9,25 +9,44 @@ license=('GPL-3.0-or-later' 'GPL-2.0-or-later' 'LGPL-2.0-or-later'
          'LGPL-2.1-only OR LGPL-3.0-only' 'LGPL-3.0-or-later' 'MIT' 'MulanPSL-2.0')
 url="https://gitee.com/openkylin/ukui-quick"
 depends=('glibc' 'gsettings-qt6' 'kwayland' 'kwindowsystem' 'libgcc' 'libglvnd'
-         'libkywc' 'libqtxdg' 'libstdc++' 'libx11' 'libxcb' 'qt6-5compat'
-         'qt6-base' 'qt6-declarative' 'qt6-wayland' 'wayland')
+         'libqtxdg' 'libstdc++' 'libx11' 'libxcb' 'qt6-5compat'
+         'qt6-base' 'qt6-declarative' 'qt6-wayland' 'thorvg' 'wayland')
 makedepends=('clang' 'cmake' 'extra-cmake-modules' 'git' 'libdrm' 'libpipewire' 'ninja'
              'plasma-wayland-protocols' 'qt6-shadertools' 'qt6-tools' 'wayland-protocols')
 optdepends=('qt6-ukui-platformtheme: UKUI Qt style and theme settings')
-source=("git+https://gitee.com/openkylin/ukui-quick.git#tag=upstream/$pkgver")
-sha512sums=('2c5d61907f37c763117c9a0161b0d22505cc9b753c42bb96851d1baf752559da73258c2211d6696bda34e8b441dc606363bc7009caddfea7ab5973db42860e39')
+source=("git+https://gitee.com/openkylin/ukui-quick.git#tag=upstream/$pkgver"
+        'graphics-memory-buffer-window.patch'
+        'thumbnail-item-copy-move.patch'
+        'keep-alive-client-unistd.patch'
+        'shadow-data-qscopedpointer.patch'
+        'workspace-manager-copy-move.patch'
+        'xcb-window-manager-kx11extras.patch'
+        'lottie-runtime-service-qbound.patch')
+sha512sums=('264c8f8dd66bd5a5b2448bed0e8a2f56c1cc10b26748cef7bb255f00ec8a70e3dc745c3835977fa10cbbb13c2c05090ee0472455450689099fc7e75925c2aa18'
+            'ccd660ff654d784f09173397af035d38c628498cc6a2547f9e91f503c58ce1e1fe09e99e69fe052bdf416f29ff66bcc68325aa8f9256adbdba00c748bdea30fd'
+            '7865203d70094efc5a5edbfcb848234132037b4541e961fe317a32a4ee374e94a351f2cbe2879edb43225ae8418795a33810555eae565239e71c26346de0ba52'
+            '0be4cc871024b64643bf9b9516621cb71a27f00beca36f6c6f96cc0e75c113399e616bfc554503d2b7bd71b9e565849b8f9e4aa2854ea6f68fcaf4865b0a7850'
+            '0b25dadeb846b194bb5f525df50a533f6713732dc725bc7ac8bede92314febae83d65d8e563cf2ad89f3d7f7eb670e61df276a21ec82aaaadb465b1ec7015302'
+            '484a212ee04e45590df62569e0abf523b1b7beec3bb9f3c80e7e89e2037787ac23122499e74bc9f4667957684091582980b4b0f79bc17c82c39ae5be8c5f3fa3'
+            '36f89698bee2e2a8448d3eea20106413957051996afb3fd3ea0f79dfe0568a4853803f22f20897b60421abbb729cd2ad8caa03e02d5ab3f9e373ed0d6690408e'
+            'f5c39ecc0a7570f64a7886497c603e13e739d8d740e768fed22d8141c014fa9210fa058f987d31781c112c14407ef61f439310595462ee2113f74bc7485458d3')
 
 prepare() {
   cd ukui-quick
-  # Add the search host type required by ukui-search.
-  # https://gitee.com/openkylin/ukui-quick/pulls/342
-  git cherry-pick -n 08e04346389e42ed290354a15e5112d062438e6f
-  # Provide the widget feature interfaces and QML bridge used by search plugins.
-  # https://gitee.com/openkylin/ukui-quick/pulls/342
-  git cherry-pick -n db9bf0d9ee5980e3fec9a848750b4f9bb6468273
-  # Let the search window follow its root item's size.
-  # https://gitee.com/openkylin/ukui-quick/pulls/350
-  git cherry-pick -n 89ec40628ae12748fc15a5d4a938908d7b28caab
+  # Keep-alive socket setup and teardown call POSIX helpers declared by unistd.h.
+  patch -Np1 -i "$srcdir/keep-alive-client-unistd.patch"
+  # Q_DISABLE_MOVE is not provided by Qt 6.12.
+  patch -Np1 -i "$srcdir/thumbnail-item-copy-move.patch"
+  # Q_DISABLE_MOVE is not provided by Qt 6.12.
+  patch -Np1 -i "$srcdir/workspace-manager-copy-move.patch"
+  # KF6 moved the virtual-desktop APIs from KWindowSystem to KX11Extras.
+  patch -Np1 -i "$srcdir/xcb-window-manager-kx11extras.patch"
+  # Qt 6.12 mixed-type qBound overloads make the explicit qlonglong instantiation ambiguous.
+  patch -Np1 -i "$srcdir/lottie-runtime-service-qbound.patch"
+  # QSGOpenGLTexture::fromNative requires a non-const QQuickWindow pointer.
+  patch -Np1 -i "$srcdir/graphics-memory-buffer-window.patch"
+  # QScopedPointer's conversion to bool is explicit in Qt 6.
+  patch -Np1 -i "$srcdir/shadow-data-qscopedpointer.patch"
   # Provide the QFile include required by the icon background config code.
   # https://gitee.com/openkylin/ukui-quick/commit/4a2e5be3d9b2e23bdb7e7aae8f4b2f94f567dcbb
   git cherry-pick -n 4a2e5be3d9b2e23bdb7e7aae8f4b2f94f567dcbb
