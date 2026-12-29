@@ -1,7 +1,7 @@
 # Maintainer: Antonio Rojas <arojas@archlinux.org>
 
 pkgname=ktextaddons
-pkgver=2.3.0
+pkgver=2.3.1
 pkgrel=1
 pkgdesc='Various text handling addons'
 arch=(x86_64)
@@ -37,20 +37,26 @@ optdepends=(
   'grammalecte: French grammar checking'
   'languagetool: Grammar checking'
   'libreoffice: Use autocorrection data from LibreOffice'
+  'slimt: Bergamot translator plugin'
   'vosk-api: Speech to text plugin'
 )
 source=(
   https://download.kde.org/stable/$pkgname/$pkgname-$pkgver.tar.xz{,.sig}
   system-vosk.patch
+  link-slimt.patch
 )
-sha256sums=('dba60c5872e6b3197b4e3427ca952e9af7d0717ff6503ac52c2a7562ff62bc34'
+sha256sums=('93d286626c75a6c4be76e8f2599a53d0bd3092efb8fa15a561e2edaa9f381e3a'
             'SKIP'
-            '5ea5bea4eba5c887cee064fdfb55a8c2df975f353a415e5b22dbe2870a56fa65')
-validpgpkeys=(90A774939A973FF1ECC827788FFE4352ED54BB8A) # laurent Montel <montel@kde.org>
+            '5ea5bea4eba5c887cee064fdfb55a8c2df975f353a415e5b22dbe2870a56fa65'
+            '3ca72e437e69b9ab20eed8680e338c34e8a7634e257715d9580bc9d28ee49b00')
+validpgpkeys=(90A774939A973FF1ECC827788FFE4352ED54BB8A  # Laurent Montel <montel@kde.org>
+              1EB764767FF749BD1D148339CC6BAD6449CA67C2)
 
 prepare() {
 # Use system vosk
   patch -d $pkgname-$pkgver -p1 < system-vosk.patch
+# Fix slimt linking
+  patch -d $pkgname-$pkgver -p1 < link-slimt.patch
 }
 
 build() {
@@ -58,7 +64,8 @@ build() {
     -DBUILD_TESTING=OFF \
     -DBUILD_DESIGNERPLUGIN=ON \
     -DSPEAK_TO_TEXT_VOSK_PLUGIN=ON \
-    -DUSE_SYSTEM_VOSK=ON
+    -DUSE_SYSTEM_VOSK=ON \
+    -DBERGAMOT_TRANSLATOR_PLUGIN=ON
   cmake --build build
 }
 
