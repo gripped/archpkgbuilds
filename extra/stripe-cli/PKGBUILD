@@ -1,0 +1,59 @@
+# Maintainer: Giovanni Harting <anonfunc@archlinux.org>
+
+pkgname=stripe-cli
+pkgver=1.57.0
+pkgrel=1
+pkgdesc='Command-line tool to build, test and manage Stripe integrations'
+arch=(x86_64)
+url='https://github.com/stripe/stripe-cli'
+license=(Apache-2.0)
+depends=(glibc)
+makedepends=(git go)
+optdepends=('git: use the configured git editor for config and fixtures'
+            'less: page the output of stripe docs'
+            'org.freedesktop.secrets: keep credentials out of a plain-text file'
+            'xdg-utils: open login and dashboard pages in the browser')
+source=("git+$url.git#tag=v$pkgver")
+b2sums=('e1933b7646f6ebedbabf101b2b39fb8194542f13b986e07ce339de55293224525f9b72386dafe8eb31dc818b0d0b4f90acd6ec16f468abdc8e090bd524ca1691')
+
+prepare() {
+  cd $pkgname
+  export GOPATH="$srcdir"
+  go mod download -modcacherw
+}
+
+build() {
+  cd $pkgname
+
+  export CGO_CPPFLAGS="${CPPFLAGS}"
+  export CGO_CFLAGS="${CFLAGS}"
+  export CGO_CXXFLAGS="${CXXFLAGS}"
+  export CGO_LDFLAGS="${LDFLAGS}"
+  export GOPATH="$srcdir"
+  go build \
+    -buildmode=pie \
+    -mod=readonly \
+    -modcacherw \
+    -ldflags "-compressdwarf=false -linkmode external -X github.com/stripe/stripe-cli/pkg/version.Version=$pkgver -buildid=''" \
+    -o stripe \
+    ./cmd/stripe
+}
+
+check() {
+  cd $pkgname
+  export GOPATH="$srcdir"
+  go test ./...
+}
+
+package() {
+  cd $pkgname
+  install -Dm755 stripe -t "$pkgdir"/usr/bin
+
+  export STRIPE_CLI_TELEMETRY_OPTOUT=1
+  install -d "$pkgdir"/usr/share/{bash-completion/completions,zsh/site-functions,fish/vendor_completions.d}
+  ./stripe completion --shell bash --write-to-stdout > "$pkgdir"/usr/share/bash-completion/completions/stripe
+  ./stripe completion --shell zsh --write-to-stdout > "$pkgdir"/usr/share/zsh/site-functions/_stripe
+  ./stripe completion --shell fish --write-to-stdout > "$pkgdir"/usr/share/fish/vendor_completions.d/stripe.fish
+}
+
+# vim:set ts=2 sw=2 et:
