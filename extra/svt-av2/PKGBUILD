@@ -1,0 +1,38 @@
+# Maintainer: Daniel Bermond <dbermond@archlinux.org>
+
+pkgname=svt-av2
+pkgver=0.1
+pkgrel=1
+pkgdesc='Scalable Video Technology for AV2 - an open-source software encoder for AV2'
+arch=('x86_64')
+url='https://github.com/AOMediaCodec/SVT-AV2/'
+license=('BSD-3-Clause-Clear AND LicenseRef-AOMPL-1.0')
+depends=(
+    'glibc')
+makedepends=(
+    'cmake'
+    'nasm')
+source=("https://github.com/AOMediaCodec/SVT-AV2/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
+sha256sums=('e6cc6e7a0e750e22bbb971f4065824a81f290ab3340714bd9d4a7b3edc07293d')
+
+build() {
+    # fix warning: "_FORTIFY_SOURCE" redefined
+    # note: upstream forces _FORTIFY_SOURCE=2
+    export CFLAGS="${CFLAGS/-Wp,-D_FORTIFY_SOURCE=?/}"
+    
+    export CFLAGS+=' -DNDEBUG'
+    
+    cmake -B build -S "SVT-AV2-${pkgver}" \
+        -G 'Unix Makefiles' \
+        -DCMAKE_BUILD_TYPE:STRING='None' \
+        -DCMAKE_INSTALL_PREFIX:PATH='/usr' \
+        -DREPRODUCIBLE_BUILDS:BOOL='ON' \
+        -Wno-author
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -D -m644 "SVT-AV2-${pkgver}/LICENSE.md" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -D -m644 "SVT-AV2-${pkgver}/PATENTS" -t "${pkgdir}/usr/share/licenses/${pkgname}"
+}
