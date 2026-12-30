@@ -2,7 +2,7 @@
 
 pkgname=deepin-seatd
 pkgver=0.9.3_3
-pkgrel=1
+pkgrel=2
 pkgdesc='DDE seat management daemon and renamed libseat-compatible stack'
 arch=('x86_64')
 url='https://github.com/linuxdeepin/dde-seatd'
@@ -12,8 +12,16 @@ makedepends=('git' 'meson' 'ninja' 'scdoc')
 provides=('dde-seatd' 'libdde-seat.so')
 conflicts=('dde-seatd')
 groups=('deepin')
-source=("git+https://github.com/linuxdeepin/dde-seatd.git#tag=${pkgver/_/-}")
-sha512sums=('91bb7584dd58d90b23063747fc8d2e7ea6b2a458a5568a69e94638a3185dbe56d40baeb40e9f27e2094ed790ffc92682887e662b0a3e5622a5c5fd8f5e65078e')
+source=("git+https://github.com/linuxdeepin/dde-seatd.git#tag=${pkgver/_/-}"
+        '0001-systemd-allow-writes-to-run.patch')
+sha512sums=('91bb7584dd58d90b23063747fc8d2e7ea6b2a458a5568a69e94638a3185dbe56d40baeb40e9f27e2094ed790ffc92682887e662b0a3e5622a5c5fd8f5e65078e'
+            '6f24ac0f468ae85e418477143a6e903afa040907220de417b9cc012fabcfe0e2e7767a46b07feb04b712db8e91be63544fde2e3a7eef1940f0c314c99ee651e8')
+
+prepare() {
+  cd dde-seatd
+  # Allow dde-seatd to create its sockets in /run under ProtectSystem=strict.
+  patch -Np1 -i ../0001-systemd-allow-writes-to-run.patch
+}
 
 build() {
   local meson_options=(
