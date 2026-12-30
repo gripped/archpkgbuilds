@@ -12,7 +12,7 @@ diff --git a/cmd/build-naive/cmd_build.go b/cmd/build-naive/cmd_build.go
 index 4f34d22..9077304 100644
 --- a/cmd/build-naive/cmd_build.go
 +++ b/cmd/build-naive/cmd_build.go
-@@ -228,14 +228,16 @@ func runGetClang(t Target) {
+@@ -228,14 +228,23 @@ func runGetClang(t Target) {
  }
  
  func buildTarget(t Target) {
@@ -20,6 +20,12 @@ index 4f34d22..9077304 100644
 -
  	outputDirectory := getOutputDirectory(t)
  
++	clangVersionOutput, clangErr := exec.Command("clang", "-dumpversion").Output()
++	if clangErr != nil {
++		log.Fatalf("failed to get clang version: %v", clangErr)
++	}
++	clangVersion := strings.SplitN(strings.TrimSpace(string(clangVersionOutput)), ".", 2)[0]
++
  	args := []string{
 +		"custom_toolchain=\"//build/toolchain/linux/unbundle:default\"",
 +		"host_toolchain=\"//build/toolchain/linux/unbundle:default\"",
@@ -28,10 +34,11 @@ index 4f34d22..9077304 100644
  		"is_clang=true",
 +		"clang_base_path=\"/usr\"",
 +		"clang_use_chrome_plugins=false",
++		fmt.Sprintf("clang_version=\"%s\"", clangVersion),
  		"use_clang_modules=false",
  		"use_thin_lto=false", // Disable ThinLTO so static lib can be linked with system clang
  		"fatal_linker_warnings=false",
-@@ -267,10 +267,7 @@ func buildTarget(t Target) {
+@@ -267,10 +276,7 @@ func buildTarget(t Target) {
  	case "mac":
  		args = append(args, "use_sysroot=false")
  	case "linux":
@@ -43,7 +50,7 @@ index 4f34d22..9077304 100644
  		if t.CPU == "x64" {
  			args = append(args, "use_cfi_icall=false", "is_cfi=false")
  		}
-@@ -331,7 +328,7 @@ func buildTarget(t Target) {
+@@ -331,7 +337,7 @@ func buildTarget(t Target) {
  
  	gnArgs := strings.Join(args, " ")
  

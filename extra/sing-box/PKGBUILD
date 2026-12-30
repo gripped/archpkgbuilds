@@ -3,7 +3,7 @@
 # Contributor: everyx <lunt.luo#gmail.com>
 
 pkgname=sing-box
-pkgver=1.14.11
+pkgver=1.14.12
 # Check the hash in `.github/CRONET_GO_VERSION`, then visit the
 # `go` branch of `SagerNet/cronet-go` to get the commit hash
 _cronet_commit_hash=e265295f7be0bc2209ec36078028667e6b9c217e
@@ -45,10 +45,10 @@ source=(
     "0001-build-use-the-system-toolchain.patch"
     "0002-build-unbundle-system-simdutf.patch"
 )
-sha256sums=('908c737fe93e1c30c68ab3603cb0967db2b29f87027c072ca5fc26ca607336be'
+sha256sums=('ea288734cd179247ddf340053c51f67b3cab3fec9ef0cd5cc7a4ab16d81f2c12'
             'b6d2bf43947a34b22b5e67a622bb3874e52c667bb7cf936f4f05d0a85db58af7'
             'SKIP'
-            '792d9e91bd36993156676d93b42c6951c9842a6d46b26278e7db2dd35e56d7fa'
+            '17a5482aaf167e7a32e820271588bbb24b87d588194ffe4ec7721597a292d7f9'
             '45ee3bbaf2eaa31b254015b53501ce653848e64c3571cd75389cc9a1dbef2e9f')
 
 declare -gA _system_libs=(
@@ -58,11 +58,19 @@ declare -gA _system_libs=(
     [zlib]=zlib
     [zstd]=zstd
 )
-_unwanted_bundled_libs=( "${!_system_libs[@]}" )
+_unwanted_bundled_libs=("${!_system_libs[@]}")
 depends+=("${_system_libs[@]}")
 
-prepare() {
+declare -gA _goarch_map=(
+    [x86_64]=amd64
+    [aarch64]=arm64
+    [loong64]=loong64
+    [riscv64]=riscv64
+)
+
+_prepare_cronet() (
     export GOPATH="${srcdir}"
+    local _cronet_lib="linux_${_goarch_map[$CARCH]:-$CARCH}"
 
     cd "${srcdir}/cronet-go"
     git submodule init
@@ -71,16 +79,26 @@ prepare() {
     patch -Np1 -i "${srcdir}/0001-build-use-the-system-toolchain.patch"
     patch -Np1 -i "${srcdir}/0002-build-unbundle-system-simdutf.patch" -d naiveproxy
 
-    # `optimize_for_size=true` is actually the `-Os` flag for gcc, which does
+    # `optimize_for_size=true` is actually the `-Os` flag for clang, which does
     # not conform to the official requirement of `-O2`
     sed -i \
         -e '/optimize_for_size/s/true/false/' \
         -e '/use_thin_lto/s/false/true/' \
+        -e '/exclude_unwind_tables/s/true/false/' \
         cmd/build-naive/cmd_build.go
 
     go mod download -modcacherw
 
-    pushd "naiveproxy/src"
+    # Create a stub module so sing-box's `go mod download` accepts the local replace
+    mkdir -p "lib/${_cronet_lib}"
+    printf 'module github.com/sagernet/cronet-go/lib/%s\n\ngo 1.25\n' "${_cronet_lib}" \
+        > "lib/${_cronet_lib}/go.mod"
+
+    cd "${srcdir}/cronet-go/naiveproxy/src"
+
+    # Allow building against system libraries in official builds
+    sed -i 's/OFFICIAL_BUILD/GOOGLE_CHROME_BUILD/' \
+        tools/generate_shim_headers/generate_shim_headers.py
 
     # Avoid warnings about target triplet mismatches during linking
     local _clang_target="$(clang -dumpmachine)"
@@ -89,8 +107,9 @@ prepare() {
     # Increase _FORTIFY_SOURCE level to match Arch's default flags
     sed -i 's/fortify_level = "2"/fortify_level = "3"/' build/config/compiler/BUILD.gn
 
-    # Remove bundled libraries
-    sed -i 's/defined(OFFICIAL_BUILD)/defined(NEVER_DEFINED_OFFICIAL_BUILD)/g' tools/generate_shim_headers/generate_shim_headers.py
+    # Remove bundled libraries for which we will use the system copies; this
+    # *should* do what the remove_bundled_libraries.py script does, with the
+    # added benefit of not having to list all the remaining libraries
     local _lib
     for _lib in "${_unwanted_bundled_libs[@]}"; do
         # Most bundled libraries live under `third_party/<lib>`, but
@@ -107,25 +126,20 @@ prepare() {
             -delete
     done
     ./build/linux/unbundle/replace_gn_files.py --system-libraries "${!_system_libs[@]}"
-    popd
+)
 
-    cd "${srcdir}/${pkgname}-${pkgver}"
-    go mod download -modcacherw
-}
-
-build() {
-    # https://github.com/archlinuxcn/repo/issues/4647#issuecomment-4021533255
-    export CGO_ENABLED=1
-    export CGO_CPPFLAGS="${CPPFLAGS}"
-    export CGO_CFLAGS="${CFLAGS}"
-    export CGO_CXXFLAGS="${CXXFLAGS}"
-    export CGO_LDFLAGS="${LDFLAGS} -fuse-ld=lld"
+_build_cronet() (
     export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
     export GOPATH="${srcdir}"
     export CC=clang
     export CXX=clang++
-    export AR=ar
-    export NM=nm
+    export AR=llvm-ar
+    export NM=llvm-nm
+
+    # Facilitate deterministic builds (taken from build/config/compiler/BUILD.gn)
+    CFLAGS+='   -Wno-builtin-macro-redefined'
+    CXXFLAGS+=' -Wno-builtin-macro-redefined'
+    CPPFLAGS+=' -D__DATE__=  -D__TIME__=  -D__TIMESTAMP__='
 
     # Do not warn about unknown warning options
     CFLAGS+='   -Wno-unknown-warning-option'
@@ -146,25 +160,54 @@ build() {
     CFLAGS=${CFLAGS/-fstack-clash-protection}
     CXXFLAGS=${CXXFLAGS/-fstack-clash-protection}
 
-    declare -A _goarch_map=(
-        [x86_64]=amd64
-        [aarch64]=arm64
-        [loong64]=loong64
-        [riscv64]=riscv64
-    )
-    local _cronet_goarch="${_goarch_map[$CARCH]:-$CARCH}"
-    local _cronet_target="linux/${_cronet_goarch}"
-    local _cronet_lib="linux_${_cronet_goarch}"
+    # https://crbug.com/957519#c122
+    CXXFLAGS=${CXXFLAGS/-Wp,-D_GLIBCXX_ASSERTIONS}
+
+    if [[ $CARCH == aarch64 ]] || [[ $CARCH == riscv64 ]]; then
+        # On aarch64 and riscv64, certain files (e.g. in libvpx and libyuv) needs to
+        # be compiled with additional arch features (e.g. dotprod, sve, sme, rvv)
+        # Having an arch setting in the C(XX)FLAGS overrides those
+        # and causes compilation failure
+        CFLAGS="${CFLAGS/-march=*([^ ]) }"
+        CXXFLAGS="${CXXFLAGS/-march=*([^ ]) }"
+    fi
+
+    local _cronet_target="linux/${_goarch_map[$CARCH]:-$CARCH}"
 
     cd "${srcdir}/cronet-go"
-
     go run ./cmd/build-naive --target="${_cronet_target}" build
     go run ./cmd/build-naive --target="${_cronet_target}" package
+)
+
+prepare() {
+    _prepare_cronet
+
+    export GOPATH="${srcdir}"
+    local _cronet_lib="linux_${_goarch_map[$CARCH]:-$CARCH}"
 
     cd "${srcdir}/${pkgname}-${pkgver}"
-
     go mod edit -replace "github.com/sagernet/cronet-go=${srcdir}/cronet-go"
     go mod edit -replace "github.com/sagernet/cronet-go/lib/${_cronet_lib}=${srcdir}/cronet-go/lib/${_cronet_lib}"
+    go mod download -modcacherw
+}
+
+build() {
+    _build_cronet
+
+    # https://github.com/archlinuxcn/repo/issues/4647#issuecomment-4021533255
+    export CGO_ENABLED=1
+    export CGO_CPPFLAGS="${CPPFLAGS}"
+    export CGO_CFLAGS="${CFLAGS}"
+    export CGO_CXXFLAGS="${CXXFLAGS}"
+    export CGO_LDFLAGS="${LDFLAGS} -fuse-ld=lld"
+    export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
+    export GOPATH="${srcdir}"
+    export CC=clang
+    export CXX=clang++
+    export AR=llvm-ar
+    export NM=llvm-nm
+
+    cd "${srcdir}/${pkgname}-${pkgver}"
 
     local _TAGS=$(< release/DEFAULT_BUILD_TAGS)
     local _LDFLAGS_SHARED=$(< release/LDFLAGS)
