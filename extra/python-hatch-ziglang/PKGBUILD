@@ -1,0 +1,37 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=python-hatch-ziglang
+pkgver=0.2.1
+pkgrel=1
+pkgdesc="A Hatch build hook that compiles a Zig extension into the wheel"
+arch=('any')
+url="https://github.com/Kludex/hatch-ziglang"
+license=('BSD-3-Clause')
+depends=('python' 'python-hatchling' 'zig')
+makedepends=(
+  'git'
+  'python-build'
+  'python-installer'
+  'python-uv-dynamic-versioning'
+)
+checkdepends=('python-pytest')
+source=("git+https://github.com/Kludex/hatch-ziglang#tag=v$pkgver")
+sha256sums=('59a1ff93d2451f721c2553c6dc6b9ce2dfec6f2d89129dcfc0a3c8b2b85707dc')
+
+build() {
+  cd hatch-ziglang
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd hatch-ziglang
+  python -m venv --system-site-packages --without-pip test-env
+  test-env/bin/python -m installer dist/*.whl
+  test-env/bin/python -m pytest
+}
+
+package() {
+  cd hatch-ziglang
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
