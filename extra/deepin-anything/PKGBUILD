@@ -2,7 +2,7 @@
 
 pkgbase=deepin-anything
 pkgname=(deepin-anything deepin-anything-dkms)
-pkgver=7.0.21
+pkgver=7.0.23
 _extramodules=extramodules-ARCH
 pkgrel=1
 pkgdesc="Deepin Anything file search tool"
@@ -14,7 +14,7 @@ source=(
   "git+https://github.com/linuxdeepin/deepin-anything.git#tag=$pkgver"
   0001-fix-Rename-init_mnt_ns-to-avoid-symbol-clash-with-ke.patch
 )
-sha512sums=('0db60a33d61d54bb7df3ea9ca6f690d40b20b45ab05ba797a2c5f06b665f26702195bb94da50f3388360cb9434fccececc2eba4d87eeb5ddbba70d9efd7e8209'
+sha512sums=('e4f53aa52268b9ef38f67aa8224caa6876c51ad3463da7eb0ef49a999cd6d2a24e47b88266e7443e871721601b4ce9fc0eff499c41a60c465431c400d5ca391a'
             '4d41abba018d90f186a6c5f5af24dd4f1f43858c5ce977eba98c20f6c86df86382ed26c13fc04d8b93350a202ceb58946cc316eb8364fd6d6c0f4241eee0c3cd')
 
 prepare() {
@@ -31,7 +31,8 @@ prepare() {
   sed -i 's/cmake_minimum_required(VERSION 3\.1)/cmake_minimum_required(VERSION 3.5)/' src/server/CMakeLists.txt
 
   # Boost.System is header-only in modern Boost.
-  sed -i 's/find_package(Boost REQUIRED COMPONENTS system)/find_package(Boost REQUIRED)/' src/server/CMakeLists.txt
+  sed -i 's/find_package(Boost REQUIRED COMPONENTS system)/find_package(Boost REQUIRED)/' \
+    src/server/CMakeLists.txt src/searcher/CMakeLists.txt
 
   # Fix GCC 16 build failures from upstream's Werror.
   sed -i 's/ -Werror//' src/server/CMakeLists.txt
@@ -60,6 +61,8 @@ package_deepin-anything() {
   groups=('deepin')
 
   DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$pkgbase/src/server/deepin-anything-server.service" \
+    "$pkgdir/usr/lib/systemd/system/deepin-anything-server.service"
 
   cd "$pkgdir"
   _pick $pkgbase-dkms usr/src/
