@@ -3,7 +3,7 @@
 # Contributor: Julien Nicoulaud <julien DOT nicoulaud AT gmail DOT com>
 
 pkgname=python-cachelib
-pkgver=0.17.1
+pkgver=0.17.2
 pkgrel=1
 pkgdesc="A collection of cache libraries in the same API interface. Extracted from werkzeug"
 arch=(any)
@@ -19,6 +19,7 @@ makedepends=(
 checkdepends=(
   memcached
   python-boto3
+  python-memcached
   python-pylibmc
   python-pymongo
   python-pytest-xprocess
@@ -32,7 +33,7 @@ optdepends=(
   'python-redis: for Redis backend'
 )
 source=("$url/archive/$pkgver/$pkgname-$pkgver.tar.gz")
-b2sums=('54318aa56923b46a256fe98a0a3dd12c1e0b8426f8050551d5e268f43684011e66d9bd89ea776c0011ade5076cad7d6e59971d8ce709b9854e01006268d81d7f')
+b2sums=('d8c332137469f6f172df4c6958d59af673935ff2327ea2ed8d96ee4479eab84e1ef0bc31473a5997d38b09323de966ee1e62fdf01c9c96ec9924543e0e92e5ec')
 
 build() {
   cd ${pkgname#python-}-$pkgver
@@ -45,10 +46,12 @@ check() {
   test-env/bin/python -m installer dist/*.whl
   # The Python valkey and Google Cloud Storage clients are not packaged in the
   # repositories; the GCS tests also require a fake-gcs-server emulator.
+  # Packaged memcached lacks SASL, so its live authentication tests cannot run.
   test-env/bin/python -m pytest \
     --deselect tests/test_dynamodb_cache.py \
     --deselect tests/test_googlecloudstorage_cache.py \
     --deselect tests/test_mongodb_cache.py \
+    --deselect tests/test_sasl_memcached_cache.py::TestSASLMemcachedCacheAuthentication \
     --deselect tests/test_valkey_cache.py
 }
 
