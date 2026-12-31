@@ -1,0 +1,49 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=tally
+pkgver=1.0
+pkgrel=1
+pkgdesc='Tally counter for the GNOME desktop'
+arch=(x86_64)
+url='https://apps.gnome.org/Tally/'
+license=(GPL-3.0-or-later)
+groups=(gnome-circle)
+depends=(
+  glibc
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  lua
+  lua-gobject
+)
+makedepends=(git)
+source=("git+https://codeberg.org/vtrlx/tally.git#tag=$pkgver")
+b2sums=(1d834452d385f8397a5cf2a04cd5e9896920021f80c9f71c9c6905ff1be2f32ac2967b9dc498e273244c84836f384c91c6291f780fc4ebc321c0fa4145deb937)
+
+prepare() {
+  cd $pkgname
+
+  # Add D-Bus activation support
+  git cherry-pick -n 96a96fef169156b514b72748f86b5f1d11d4319e
+
+  sed -i 's|cc -o $@ $(CSRCS) -L/app/lib $(CFLAGS)|$(CC) $(LDFLAGS) $(CFLAGS) -o $@ $(CSRCS) $(LIBS)|
+          s| $(PREFIX)| $(DESTDIR)/$(PREFIX)|
+          s|$(PREFIX)/data $(RES)|$(PREFIX)/share/tally $(RES)|' Makefile
+
+  sed -i 's|data/tally.gresource|share/tally/tally.gresource|
+          s|os.getenv "XDG_CONFIG_HOME"|GLib.get_user_config_dir()|' main.lua
+
+  sed -i 's|/app/lib|/usr/lib|g
+          s|/app/share|/usr/share|g' *.c *.lua
+}
+
+build() {
+  cd $pkgname
+  make PREFIX=/usr
+}
+
+package() {
+  cd $pkgname
+  install -dm755 "$pkgdir/usr/share"
+  make DESTDIR="$pkgdir" PREFIX=/usr install
+}
