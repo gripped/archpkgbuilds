@@ -1,0 +1,33 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=python-punkreq
+pkgver=0.4.1
+pkgrel=1
+pkgdesc='An async HTTP client built on httpunk'
+arch=('any')
+url='https://github.com/gi0baro/punkreq'
+license=('BSD-3-Clause')
+depends=('python' 'python-httpunk')
+makedepends=('git' 'python-build' 'python-hatchling' 'python-installer')
+checkdepends=('python-brotli' 'python-pytest' 'python-pytest-asyncio' 'python-trustme')
+optdepends=('python-brotli: Brotli response decompression')
+source=("git+https://github.com/gi0baro/punkreq.git#tag=v$pkgver")
+sha512sums=('bd63cdb6e4af6485ace94e18b1e611d561c7c000f458dbcc6277d37b9f76b1c2629a7246a73170624ca53241f2faeccd751bdcd8302c17288847f05af34b028a')
+
+build() {
+  cd punkreq
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd punkreq
+  python -m venv --system-site-packages --without-pip test-env
+  test-env/bin/python -m installer dist/*.whl
+  test-env/bin/python -P -m pytest
+}
+
+package() {
+  cd punkreq
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
