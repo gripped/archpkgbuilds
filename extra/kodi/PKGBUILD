@@ -20,7 +20,7 @@
 pkgbase=kodi
 pkgname=('kodi' 'kodi-gles' 'kodi-eventclients' 'kodi-tools-texturepacker' 'kodi-dev')
 pkgver=21.3
-pkgrel=15
+pkgrel=16
 arch=('x86_64')
 url="https://kodi.tv"
 license=('GPL-2.0-or-later')
@@ -85,6 +85,7 @@ source=(
   "https://github.com/xbmc/xbmc/pull/28016.patch"
   "kodi-21.3-pcre2.patch"
   "kodi-21.3-gbm-atomic-modeset.patch"
+  "kodi-21.3-python-callback-queue.patch"
 )
 noextract=(
   "$pkgbase-libdvdcss-$_libdvdcss_version.tar.gz"
@@ -107,7 +108,8 @@ sha512sums=('4e344f7de95e7f47da413f7aeeef0656837befa89ef8924edf5409ac1c0c8c49e40
             '3069feb5db40288beb5b112b285186162a704f0fdd3cf67a17fd4eeea015f2cfcfbb455b7aa7c3d79d00fd095a3fd11cffc7b121dce94d99c3b06a509a8977d2'
             'cd7870f9afdaf9e24149082348022b2f257768bbaad9ac6bf2bdb3738f237368ca44a944c87cba9203f7d74c983123b9b446df631c778636a42964de14666cc5'
             '8bbe97b8e7083538cbd6e76f42dc32652d5e75086f9eb5339afcfe5f87c8fdde613ffac28080019700854596851983b9158110b0fd4f30a43030d87647393f41'
-            '541e349de354f5dad1460667c10a7d845bfc82e168574958e6f416da26a993d951d509b034293af52d839d5cfe5eec43567ccd929c08ce7f5c566c829368ac72')
+            '541e349de354f5dad1460667c10a7d845bfc82e168574958e6f416da26a993d951d509b034293af52d839d5cfe5eec43567ccd929c08ce7f5c566c829368ac72'
+            'd08a7259b9016714497fb111873ffc0b190391be13e0933a24f70079bb56b01baa489dd1cb48090d08d2836694deedb295e8bea402f47ce8ee75b1793b496caa')
 
 prepare() {
   [[ -d "$srcdir/kodi-build" ]] && rm -rf "$srcdir/kodi-build"
@@ -124,6 +126,8 @@ prepare() {
   # gbm screen refresh rate crash: https://gitlab.archlinux.org/archlinux/packaging/packages/kodi/-/work_items/20
   # patch extracted from https://github.com/xbmc/xbmc/pull/28246/changes/2530a9be035f4b369dcccaff7ba4bb22ce5b3289
   patch -p1 -i "$srcdir/kodi-21.3-gbm-atomic-modeset.patch"
+  # abort on exit: https://github.com/xbmc/xbmc/issues/29604
+  patch -p1 -i "$srcdir/kodi-21.3-python-callback-queue.patch"
 
   rm -rf system/certs # remove not needed cacert
 }
