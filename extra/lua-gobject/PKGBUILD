@@ -1,0 +1,41 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+# Contributor: Caleb Maclennan <caleb@alerque.com>
+# Contributor: Levente Polyak <anthraxx[at]archlinux[dot]org>
+# Contributor: speps <speps at aur dot archlinux dot org>
+# Contributor: Sébastien Luttringer
+
+pkgname=lua-gobject
+pkgver=0.10.5
+pkgrel=1
+pkgdesc='Use GObject-based libraries from Lua'
+arch=(x86_64)
+url='https://github.com/vtrlx/LuaGObject'
+license=(MIT)
+depends=(
+  glib2
+  glibc
+  gobject-introspection-runtime
+  libffi
+  lua
+)
+makedepends=(git)
+source=("git+https://github.com/vtrlx/LuaGObject.git#tag=$pkgver")
+b2sums=(959d74780e925775ab6a8cfb609553dd68b96334f104159f47640ad3051e9903dd09e3dc0c1f030259ddb22c1197e86561f4c8ed1fb1d2657ea8652168d7a560)
+
+build() {
+  cd LuaGObject
+  make
+}
+
+package() {
+  cd LuaGObject
+  make DESTDIR="$pkgdir" install \
+    LUA_LIBDIR=/usr/lib/lua/5.5 \
+    LUA_SHAREDIR=/usr/share/lua/5.5
+   
+  install -Dm755 tools/dump-typelib.lua "$pkgdir/usr/bin/lua-gobject-dump-typelib"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname/" README.md docs/*
+  install -Dm644 -t "$pkgdir/usr/share/$pkgname/samples/" samples/*.lua
+  install -Dm644 -t "$pkgdir/usr/share/$pkgname/samples/gtk-demo/" samples/gtk-demo/*
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}
