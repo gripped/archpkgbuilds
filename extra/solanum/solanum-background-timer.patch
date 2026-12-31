@@ -1,0 +1,35 @@
+From 568bfa8ba608d8d6e3826f41080b3e57716e3462 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Fri, 25 Dec 2026 19:50:09 +0100
+Subject: [PATCH] Add background support for active timers
+
+Hide the window instead of closing the application while a timer is active.
+---
+ Cargo.toml    |  1 +
+ src/app.rs    | 22 ++++++++++++++++++++++
+ src/window.rs |  9 +++++++++
+ 3 files changed, 32 insertions(+)
+
+diff --git a/src/window.rs b/src/window.rs
+index a9fc35f..b6cd735 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -194,6 +194,15 @@ impl SolanumWindow {
+         let app = self.application();
+         let settings = app.gsettings();
+ 
++        self.connect_close_request(|window| {
++            if window.imp().timer.running() {
++                window.set_visible(false);
++                glib::Propagation::Stop
++            } else {
++                glib::Propagation::Proceed
++            }
++        });
++
+         timer_label.set_direction(gtk::TextDirection::Ltr);
+ 
+         if config::APP_ID.ends_with("Devel") {
+-- 
+GitLab
+
