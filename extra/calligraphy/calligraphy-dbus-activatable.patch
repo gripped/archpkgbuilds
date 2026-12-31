@@ -1,0 +1,69 @@
+From fdb4e78aaae6ef45b25022596df09baab1e839a5 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Wed, 30 Dec 2026 13:11:29 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/dev.geopjr.Calligraphy.desktop.in | 1 +
+ data/dev.geopjr.Calligraphy.service.in | 3 +++
+ data/meson.build                       | 8 ++++++++
+ meson.build                            | 1 +
+ 4 files changed, 13 insertions(+)
+ create mode 100644 data/dev.geopjr.Calligraphy.service.in
+
+diff --git a/data/dev.geopjr.Calligraphy.desktop.in b/data/dev.geopjr.Calligraphy.desktop.in
+index 98541a8..fee65aa 100644
+--- a/data/dev.geopjr.Calligraphy.desktop.in
++++ b/data/dev.geopjr.Calligraphy.desktop.in
+@@ -12,4 +12,5 @@ Categories=GTK;GNOME;TextTools;Utility;
+ # The list must end with a semicolon.
+ Keywords=ascii;convert;conversion;text;ansi;
+ StartupNotify=true
++DBusActivatable=true
+ X-Purism-FormFactor=Workstation;Mobile;
+diff --git a/data/dev.geopjr.Calligraphy.service.in b/data/dev.geopjr.Calligraphy.service.in
+new file mode 100644
+index 0000000..f3bc05b
+--- /dev/null
++++ b/data/dev.geopjr.Calligraphy.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@APP_ID@
++Exec=@BINDIR@/calligraphy --gapplication-service
+diff --git a/data/meson.build b/data/meson.build
+index f7a68de..43dde48 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -58,4 +58,12 @@ gnome.compile_resources(meson.project_name(),
+   dependencies: [appstream_file],
+ )
+ 
++configure_file(
++	input: meson.project_name() + '.service.in',
++	output:  meson.project_name() + '.service',
++	configuration: config,
++  install: true,
++  install_dir: get_option('datadir') / 'dbus-1' / 'services'
++)
++
+ subdir('icons')
+diff --git a/meson.build b/meson.build
+index 7d506ed..0f16226 100644
+--- a/meson.build
++++ b/meson.build
+@@ -17,6 +17,7 @@ config.set('APP_ID', meson.project_name())
+ config.set('PYTHON', python.find_installation('python3').full_path())
+ config.set('VERSION', meson.project_version())
+ config.set('DEVEL', devel ? 'True' : 'False')
++config.set('BINDIR', join_paths(get_option('prefix') / get_option('bindir')))
+ config.set('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
+ config.set('PKGDATADIR', pkgdatadir)
+ 
+-- 
+2.56.1
+

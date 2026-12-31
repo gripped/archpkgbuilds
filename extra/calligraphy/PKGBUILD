@@ -1,0 +1,75 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=calligraphy
+pkgver=1.3.0
+pkgrel=1
+pkgdesc='Turn text into ASCII banners'
+arch=(any)
+url='https://calligraphy.geopjr.dev/'
+license=(GPL-3.0-or-later)
+depends=(
+  dconf
+  glib2
+  graphene
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  python
+  python-gobject
+  python-pyfiglet
+)
+makedepends=(
+  appstream
+  git
+  meson
+)
+source=(
+  "git+https://codeberg.org/GeopJr/Calligraphy.git#tag=v$pkgver"
+  calligraphy-fix-teardown.patch
+  calligraphy-fix-search.patch
+  calligraphy-dbus-activatable.patch
+  calligraphy-appstreamcli.patch
+)
+b2sums=(
+  b75056ffec94d5c3e01be56bd09babad8fa00ae77211136562656f46dd6845928f47df13e657732f10e6fb7cb6a149a36863960132a8edaddceed6112b6cf17a
+  006f28f9193a2c89b0106f4a2fbc534188c191cd51865c5b6b902b0659f2274b8787ef032ea68672f312b5baf4feba7a7d5d28f79a27c4f945d93559ebe7b999
+  a4c062c16d3391ac665037c3b78904a97d5826908dcfdcfb03f9cf009ccfb62433f7134ec520843a4240c9bd0cb5bf1293cabb9678552f542cbd0e85704fccfb
+  f19fe57e0857790a1b8f34ef80e73c2e652c5e29539d401c60bf99c62d45d7b1374ebff24bbcbe29907ce29f7bcdb0a3c199681c093f0d56a24b8dce74398fb2
+  cae8f5215a1d99d788fda901c22a9217277856261b836db0e1bbf42403ce3c47f9c6a283e502000addff70ed59b0c166afcdaeb649dc236ae2a290ab3ce2d188
+)
+
+prepare() {
+  cd Calligraphy
+
+  # Fix AttributeError in item teardown
+  # https://codeberg.org/GeopJr/Calligraphy/pulls/45
+  git apply -3 ../calligraphy-fix-teardown.patch
+
+  # Allow searching fonts by substring
+  # https://codeberg.org/GeopJr/Calligraphy/pulls/46
+  git apply -3 ../calligraphy-fix-search.patch
+
+  # Add D-Bus activation support
+  # https://codeberg.org/GeopJr/Calligraphy/pulls/47
+  git apply -3 ../calligraphy-dbus-activatable.patch
+
+  # Use appstreamcli for metainfo validation
+  # https://codeberg.org/GeopJr/Calligraphy/pulls/48
+  git apply -3 ../calligraphy-appstreamcli.patch
+}
+
+build() {
+  arch-meson Calligraphy build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  python -m compileall -d /usr/share "$pkgdir/usr/share"
+  python -O -m compileall -d /usr/share "$pkgdir/usr/share"
+}
