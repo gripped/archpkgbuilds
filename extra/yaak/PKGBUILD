@@ -7,7 +7,7 @@ pkgname=('yaak' 'yaak-cli')
 _appid=app.yaak.Yaak
 _appname=yaak-app-client
 pkgver=2026.9.1
-pkgrel=3
+pkgrel=4
 pkgdesc='A fast, secure, and offline API client'
 arch=('x86_64')
 url='https://yaak.app/'
@@ -76,6 +76,9 @@ prepare() {
     _wasm_bindgen_ver="$(wasm-bindgen --version | awk '{print $2}')"
     sed -i "s/wasm-bindgen = { version = \"[^\"]*\"/wasm-bindgen = { version = \"=${_wasm_bindgen_ver}\"/" crates/yaak-templates/Cargo.toml
     cargo update -p wasm-bindgen -p js-sys -p web-sys -p wasm-bindgen-futures
+
+    # Use a fixed placeholder timestamp for reproducible builds
+    sed -i 's/placeholder: new Date().toISOString()/placeholder: "2026-11-22T00:00:00.000Z"/' plugins/template-function-timestamp/src/index.ts
 
     npm ci
     # Do not pass --target: wasm-pack runs `cargo metadata` for all targets
