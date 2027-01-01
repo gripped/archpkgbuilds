@@ -1,0 +1,64 @@
+From cecea80408ad548762f7a9ce0324922f6a925cbe Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Thu, 31 Dec 2026 11:26:04 +0100
+Subject: [PATCH] Add D-Bus activation support
+
+Add a D-Bus service file and enable D-Bus activation in the
+desktop entry.
+
+This allows desktop environments to launch the application
+through D-Bus.
+---
+ data/io.github.fkinoshita.Telegraph.desktop.in.in |  3 ++-
+ data/io.github.fkinoshita.Telegraph.service.in    |  3 +++
+ data/meson.build                                  | 10 ++++++++++
+ 3 files changed, 15 insertions(+), 1 deletion(-)
+ create mode 100644 data/io.github.fkinoshita.Telegraph.service.in
+
+diff --git a/data/io.github.fkinoshita.Telegraph.desktop.in.in b/data/io.github.fkinoshita.Telegraph.desktop.in.in
+index ed4125d..747f032 100644
+--- a/data/io.github.fkinoshita.Telegraph.desktop.in.in
++++ b/data/io.github.fkinoshita.Telegraph.desktop.in.in
+@@ -6,6 +6,7 @@ Comment=A Morse translator for GNOME
+ Icon=@ICON@
+ Exec=telegraph
+ Terminal=false
++DBusActivatable=true
+ Type=Application
+ Categories=Utility;GTK;GNOME;
+ # Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
+@@ -13,4 +14,4 @@ Keywords=morse;code;translator;translate;
+ # Translators: Do NOT translate or transliterate this text (these are enum types)!
+ X-Purism-FormFactor=Workstation;Mobile;
+ # Translators: Do NOT translate
+-X-GNOME-SingleWindow=true
+\ No newline at end of file
++X-GNOME-SingleWindow=true
+diff --git a/data/io.github.fkinoshita.Telegraph.service.in b/data/io.github.fkinoshita.Telegraph.service.in
+new file mode 100644
+index 0000000..a93aef3
+--- /dev/null
++++ b/data/io.github.fkinoshita.Telegraph.service.in
+@@ -0,0 +1,3 @@
++[D-BUS Service]
++Name=@APP_ID@
++Exec=@BINDIR@/telegraph --gapplication-service
+diff --git a/data/meson.build b/data/meson.build
+index 0f3db75..5fbcf9c 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -93,4 +93,14 @@ if compile_schemas.found()
+   )
+ endif
+ 
++service_conf = configuration_data()
++service_conf.set('APP_ID', application_id)
++service_conf.set('BINDIR', join_paths(get_option('prefix'), get_option('bindir')))
++configure_file(
++  input: 'io.github.fkinoshita.Telegraph.service.in',
++  output: '@0@.service'.format(application_id),
++  configuration: service_conf,
++  install_dir: join_paths(get_option('datadir'), 'dbus-1', 'services')
++)
++
+ subdir('icons')

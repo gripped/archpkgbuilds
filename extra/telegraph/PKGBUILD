@@ -1,0 +1,63 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=telegraph
+pkgver=0.1.8
+pkgrel=1
+pkgdesc='Simple Morse translator'
+arch=(any)
+url='https://github.com/fkinoshita/Telegraph'
+license=(GPL-3.0-only)
+depends=(
+  dconf
+  glib2
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  python
+  python-gobject
+)
+makedepends=(
+  appstream
+  git
+  meson
+)
+source=(
+  "git+https://github.com/fkinoshita/Telegraph.git#tag=v$pkgver"
+  telegraph-dbus-activatable.patch
+)
+b2sums=(
+  5980be8cc58a34ac568117e680bf245013c260020d96b2c9fbfacfa62e6d95e2dbabb744af4577375dc9b4fb8bac8261bad98f41455735b4bb1336d4db6a94d6
+  6300314bff2274079db027a29193b79296b8624b66c29caf9b8b6fb0c53f62bd41174703b7dc68f9c7842425f77a98906e2c3d3ee68175368187fc764db55522
+)
+
+prepare() {
+  cd Telegraph
+
+  # Use appstreamcli to validate appdata
+  git cherry-pick -n d2ea1fee656aec275dec04872178c1181c2e8016 \
+                     b5774046f08d23ef6cfeffebd1e41ab7c8db6347 \
+                     7354c5796b97764d0decd887d88266a548ad370c
+
+  # Fix translations
+  git cherry-pick -n b23f2ecc971ce31be24780ae26690d7179402d2c
+
+  # Add D-Bus activation support
+  # https://github.com/fkinoshita/Telegraph/pull/59
+  git apply -3 ../telegraph-dbus-activatable.patch
+}
+
+build() {
+  arch-meson Telegraph build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  python -m compileall -d /usr/share "$pkgdir/usr/share"
+  python -O -m compileall -d /usr/share "$pkgdir/usr/share"
+}
