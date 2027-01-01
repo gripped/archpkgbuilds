@@ -3,29 +3,35 @@
 # Contributor: Xu Fasheng <fasheng.xu[AT]gmail.com>
 
 pkgname=deepin-screen-recorder
-pkgver=6.7.3
+pkgver=6.7.4
 pkgrel=1
 pkgdesc='Deepin Screen Recorder'
 arch=('x86_64')
 url="https://github.com/linuxdeepin/deepin-screen-recorder"
 license=('GPL-3.0-or-later')
-depends=('deepin-qt6integration' 'deepin-tray-loader' 'dtk6core' 'dtk6gui' 'dtk6widget' 'dtk6multimedia'
+depends=('deepin-qt6integration' 'deepin-tray-loader' 'dtk6core' 'dtk6gui' 'dtk6widget' 'dtk6log' 'dtk6multimedia'
          'qt6-base' 'qt6-multimedia' 'qt6-svg' 'qt6-wayland' 'deepin-turbo' 'ffmpeg4.4' 'libxtst' 'opencv'
          'dconf' 'libdrm' 'libglvnd' 'libprocps' 'libxext' 'libx11' 'libxfixes' 'libxinerama' 'mesa'
          'glibc' 'libgcc' 'libstdc++' 'wayland' 'hicolor-icon-theme')
-makedepends=('git' 'qt6-tools')
+makedepends=('git' 'cmake' 'qt6-tools')
 optdepends=('deepin-shortcut-viewer: for shortcut display')
 provides=('deepin-screenshot')
 conflicts=('deepin-screenshot')
 groups=('deepin-extra')
 source=("git+https://github.com/linuxdeepin/deepin-screen-recorder.git#tag=$pkgver")
-sha512sums=('cd1ba59cb93f3a670c21328edd327b7a2ea9ee6ff70f568c3a9a16df63be9f9aa9a42fab023da85edc7f286d6b6a650e68e289d25484a47e402d0942a15d047d')
+sha512sums=('00ee3494d7fc4aef8439a857e11ff779f707326a78b8568740f30c386642ce07847e341585f3504c448017094e823b70868bfdaf59abeaeb8fef642eb3da6bee')
 
 prepare() {
   cd deepin-screen-recorder
 
+  # Qt 6.10+ split Wayland private targets into standalone CMake packages.
+  git cherry-pick -n 6c88bf91535495089c2e7430e745d906b112bed0
+
   # Revert opencv -> opencv-mobile change, because opencv-mobile is not available in Arch
-  sed -i 's|opencv_mobile|opencv5|;s|-lopencv_small|-lopencv_core -lopencv_imgproc|' src/src.pro
+  sed -i -e 's|find_library(DSR_OPENCV_SMALL NAMES opencv_small REQUIRED)|pkg_check_modules(DSR_OPENCV_SMALL REQUIRED IMPORTED_TARGET opencv5)|' \
+         -e 's|/usr/include/opencv_mobile|/usr/include/opencv5|' \
+         -e 's|\${DSR_OPENCV_SMALL}|PkgConfig::DSR_OPENCV_SMALL|' \
+         src/CMakeLists.txt
   # OpenCV 5 removed these old C API compatibility aliases/helpers.
   sed -i -e '/opencv2\/imgproc\/types_c.h/d' \
          -e 's|CV_BGR2GRAY|cv::COLOR_BGR2GRAY|g' \
@@ -35,18 +41,19 @@ prepare() {
          src/utils/pixmergethread.cpp
 
   # https://github.com/linuxdeepin/developer-center/issues/3035
-  sed -i "s|/etc/os-version|/etc/uos-version|" src/src.pro
+  sed -i "s|/etc/os-version|/etc/uos-version|" cmake/DSRHelpers.cmake
 }
 
 build(){
   cd deepin-screen-recorder
   export PKG_CONFIG_PATH='/usr/lib/ffmpeg4.4/pkgconfig'
-  qmake6 PREFIX=/usr
-  CFLAGS+=" -Wno-implicit-function-declaration -I/usr/include/ffmpeg4.4/" \
-  make
+  export CFLAGS="${CFLAGS} -Wno-implicit-function-declaration -I/usr/include/ffmpeg4.4/"
+  export CXXFLAGS="${CXXFLAGS} -I/usr/include/ffmpeg4.4/"
+  cmake -B build -DCMAKE_INSTALL_PREFIX=/usr -DDSR_APP_VERSION="$pkgver"
+  cmake --build build
 }
 
 package() {
   cd deepin-screen-recorder
-  make INSTALL_ROOT="$pkgdir" install
+  DESTDIR="$pkgdir" cmake --install build
 }
