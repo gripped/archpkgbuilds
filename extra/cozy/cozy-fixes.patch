@@ -1,0 +1,116 @@
+diff --git a/cozy/ui/library_view.py b/cozy/ui/library_view.py
+index 59eb2eaf..0a89fe60 100644
+--- a/cozy/ui/library_view.py
++++ b/cozy/ui/library_view.py
+@@ -169,6 +169,8 @@ class LibraryView:
+     def _on_book_removed(self, _, book):
+         if self._view_model.book_files_exist(book):
+             DeleteBookView(self._on_book_removed_clicked, book).present()
++        else:
++            self._view_model.remove_book(book)
+ 
+     def _on_book_removed_clicked(self, _, response, book):
+         if response != "delete":
+diff --git a/cozy/ui/main_view.py b/cozy/ui/main_view.py
+index a7f67808..86cf2076 100644
+--- a/cozy/ui/main_view.py
++++ b/cozy/ui/main_view.py
+@@ -289,6 +289,7 @@ class CozyUI(EventSender, metaclass=Singleton):
+     def _on_drag_data_received(self, widget, value, *_):
+         thread = Thread(target=self._files.copy, args=[value.get_files()], name="DnDImportThread")
+         thread.start()
++        self._on_drag_leave()
+         return True
+ 
+     def _set_audiobook_path(self, path: str | None) -> None:
+diff --git a/cozy/ui/widgets/album_element.py b/cozy/ui/widgets/album_element.py
+index 11a84a1d..4ce2bab8 100644
+--- a/cozy/ui/widgets/album_element.py
++++ b/cozy/ui/widgets/album_element.py
+@@ -37,6 +37,7 @@ class AlbumElement(Gtk.Box):
+ 
+         if paintable:
+             self.album_art_image.set_from_paintable(paintable)
++            self.album_art_image.set_pixel_size(ALBUM_ART_SIZE)
+             self.album_art_image.set_size_request(ALBUM_ART_SIZE, ALBUM_ART_SIZE)
+         else:
+             self.album_art_image.set_from_icon_name("book-open-variant-symbolic")
+diff --git a/data/com.github.geigi.cozy.gschema.xml b/data/com.github.geigi.cozy.gschema.xml
+index ecb44add..a1b59478 100644
+--- a/data/com.github.geigi.cozy.gschema.xml
++++ b/data/com.github.geigi.cozy.gschema.xml
+@@ -77,7 +77,7 @@
+       <description></description>
+     </key>
+     <key type="i" name="report-level">
+-      <default>2</default>
++      <default>0</default>
+       <summary>Level of error report details.</summary>
+       <description></description>
+     </key>
+@@ -112,4 +112,4 @@
+       <description></description>
+     </key>
+   </schema>
+-</schemalist>
+\ No newline at end of file
++</schemalist>
+diff --git a/data/icons/meson.build b/data/icons/meson.build
+index 88501fd1..a58e8b70 100644
+--- a/data/icons/meson.build
++++ b/data/icons/meson.build
+@@ -1,4 +1,9 @@
+-icon_themes = ['hicolor']
+-foreach theme : icon_themes
+-  install_subdir(theme, install_dir: 'share/icons/')
+-endforeach
+\ No newline at end of file
++install_subdir(
++  'hicolor/scalable/apps',
++  install_dir: 'share/icons/hicolor/scalable'
++)
++
++install_subdir(
++  'hicolor/symbolic/apps',
++  install_dir: 'share/icons/hicolor/symbolic'
++)
+diff --git a/data/ui/gresource.xml b/data/ui/gresource.xml
+index b8098433..813db615 100644
+--- a/data/ui/gresource.xml
++++ b/data/ui/gresource.xml
+@@ -20,4 +20,22 @@
+     <file preprocess="xml-stripblanks">storage_row.ui</file>
+     <file preprocess="xml-stripblanks">timer_popover.ui</file>
+   </gresource>
++  <gresource prefix="/com/github/geigi/cozy/icons">
++    <file alias="scalable/actions/bed-symbolic.svg">../icons/hicolor/scalable/actions/bed-symbolic.svg</file>
++    <file alias="scalable/actions/book-alert-symbolic.svg">../icons/hicolor/scalable/actions/book-alert-symbolic.svg</file>
++    <file alias="scalable/actions/book-open-variant-symbolic.svg">../icons/hicolor/scalable/actions/book-open-variant-symbolic.svg</file>
++    <file alias="scalable/actions/check-plain-symbolic.svg">../icons/hicolor/scalable/actions/check-plain-symbolic.svg</file>
++    <file alias="scalable/actions/download-symbolic.svg">../icons/hicolor/scalable/actions/download-symbolic.svg</file>
++    <file alias="scalable/actions/downloaded-symbolic.svg">../icons/hicolor/scalable/actions/downloaded-symbolic.svg</file>
++    <file alias="scalable/actions/harddisk-symbolic.svg">../icons/hicolor/scalable/actions/harddisk-symbolic.svg</file>
++    <file alias="scalable/actions/library-symbolic.svg">../icons/hicolor/scalable/actions/library-symbolic.svg</file>
++    <file alias="scalable/actions/loupe-large-symbolic.svg">../icons/hicolor/scalable/actions/loupe-large-symbolic.svg</file>
++    <file alias="scalable/actions/microphone2-symbolic.svg">../icons/hicolor/scalable/actions/microphone2-symbolic.svg</file>
++    <file alias="scalable/actions/no-bed-symbolic.svg">../icons/hicolor/scalable/actions/no-bed-symbolic.svg</file>
++    <file alias="scalable/actions/papyrus-vertical-symbolic.svg">../icons/hicolor/scalable/actions/papyrus-vertical-symbolic.svg</file>
++    <file alias="scalable/actions/person-symbolic.svg">../icons/hicolor/scalable/actions/person-symbolic.svg</file>
++    <file alias="scalable/actions/playback-speed-symbolic.svg">../icons/hicolor/scalable/actions/playback-speed-symbolic.svg</file>
++    <file alias="scalable/actions/recent-symbolic.svg">../icons/hicolor/scalable/actions/recent-symbolic.svg</file>
++    <file alias="scalable/actions/settings-symbolic.svg">../icons/hicolor/scalable/actions/settings-symbolic.svg</file>
++  </gresource>
+ </gresources>
+diff --git a/data/ui/storage_row.ui b/data/ui/storage_row.ui
+index 0669bcf9..fff0906c 100644
+--- a/data/ui/storage_row.ui
++++ b/data/ui/storage_row.ui
+@@ -12,7 +12,7 @@
+         <property name="visible">false</property>
+         <property name="margin-start">6</property>
+         <property name="margin-end">6</property>
+-        <property name="icon-name">emblem-default-symbolic</property>
++        <property name="icon-name">selection-mode-symbolic</property>
+         <style>
+           <class name="accent"/>
+         </style>
