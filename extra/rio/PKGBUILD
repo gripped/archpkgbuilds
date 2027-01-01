@@ -4,7 +4,7 @@
 # Contributor: Raphael Amorim <rapha850@gmail.com>
 
 pkgname=rio
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc="A hardware-accelerated GPU terminal emulator powered by WebGPU"
 arch=('x86_64')
@@ -27,7 +27,7 @@ makedepends=(cargo
              python
              scdoc)
 source=("${url}/archive/refs/tags/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha512sums=('8b9d54e524fde3c31f1e9cce920c36b8ed6fcd4a5a55b50ca524b35fbbf7ace0f09a2ad1f3e8fd3c3acd8e770e13e5250babc0f1b8cb6ec1961723acc2ddf046')
+sha512sums=('ae6651fedfcaed111b88e20a45d02f71a615194a87c07b8a4c16ce126f29c915685d5fa982bf2a1319cfdd7190af0e607f2419e12f066516baf5f3872b0aa392')
 
 _srcenv() {
   cd "${pkgname}-${pkgver}"
@@ -59,8 +59,13 @@ build() {
 check() {
   _srcenv
   local skipped=(
-    # Assumes terminal properties
+    # Assumes interactive terminal features
     tests::image_list_orders_inline_under_kitty
+    tests::inline_placement_follows_scrollback
+    # Requires a large minimum size terminal to test
+    tests::inline_images_leave_with_their_placements
+    tests::inline_placement_waits_out_the_alternate_screen
+    tests::sixel_image_reaches_render_state
   )
   cargo test --frozen --release --all-features --workspace --  ${skipped[@]/#/--skip }
 }
