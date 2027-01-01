@@ -1,0 +1,69 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=python-zuvloop
+pkgver=0.0.22
+pkgrel=1
+pkgdesc="A libuv event loop for asyncio, written in Zig"
+arch=('x86_64')
+url="https://github.com/Kludex/zuvloop"
+license=('MIT')
+depends=(
+  'glibc'
+  'python'
+  'python-opentelemetry-api'
+  'python-typing_extensions'
+)
+makedepends=(
+  'git'
+  'python-build'
+  'python-hatch-vcs'
+  'python-hatch-ziglang'
+  'python-hatchling'
+  'python-installer'
+  'zig'
+)
+checkdepends=(
+  'openssl'
+  'python-aiohttp'
+  'python-anyio'
+  'python-hypothesis'
+  'python-httptools'
+  'python-opentelemetry-sdk'
+  'python-pytest'
+  'python-pytest-timeout'
+  'uvicorn'
+)
+source=(
+  "git+https://github.com/Kludex/zuvloop#tag=v$pkgver"
+  'zig-0.17.patch'
+)
+sha256sums=('d57984c3781792c4de99badd05d1fcc5f27d9c01460f3300e1405f1bc428bebf'
+            'b53aadb00fbd1691fbfce8c43a5430c5a46c0f9d62eb8228e87ab0eda2de150b')
+
+prepare() {
+  cd zuvloop
+  patch -Np1 -i ../zig-0.17.patch
+}
+
+build() {
+  cd zuvloop
+  # Upstream pins Hatchling 1.32.0 and Zig 0.16.0; Arch uses its packaged versions.
+  python -m build --wheel --no-isolation --skip-dependency-check
+}
+
+check() {
+  cd zuvloop
+  python -m venv --system-site-packages --without-pip test-env
+  test-env/bin/python -m installer dist/*.whl
+  test-env/bin/python -P -m pytest
+}
+
+package() {
+  cd zuvloop
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 vendor/libuv/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.libuv"
+  install -Dm644 vendor/libuv/LICENSE-docs vendor/libuv/LICENSE-extra \
+    -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

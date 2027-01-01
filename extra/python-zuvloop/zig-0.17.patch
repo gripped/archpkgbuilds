@@ -1,0 +1,53 @@
+diff --git a/build.zig b/build.zig
+index e4d6b19..106ed58 100644
+--- a/build.zig
++++ b/build.zig
+@@ -137,6 +137,14 @@ pub fn build(b: *std.Build) void {
+         .link_libc = true,
+         .pic = true,
+     });
++    const translate_c = b.addTranslateC(.{
++        .root_source_file = b.path("zig/c_wrapper.h"),
++        .target = target,
++        .optimize = optimize,
++    });
++    translate_c.addIncludePath(b.path("zig"));
++    translate_c.addIncludePath(.{ .cwd_relative = python_include });
++    mod.addImport("c", translate_c.createModule());
+     mod.addIncludePath(.{ .cwd_relative = python_include });
+     mod.addIncludePath(b.path("zig"));
+     mod.addIncludePath(b.path("vendor/libuv/include"));
+diff --git a/zig/c.zig b/zig/c.zig
+index 1c610ab..a068e46 100644
+--- a/zig/c.zig
++++ b/zig/c.zig
+@@ -1,5 +1 @@
+-pub const c = @cImport({
+-    @cDefine("PY_SSIZE_T_CLEAN", {});
+-    @cInclude("python_shim.h");
+-    @cInclude("context_shim.h");
+-});
++pub const c = @import("c");
+diff --git a/zig/c_wrapper.h b/zig/c_wrapper.h
+new file mode 100644
+index 0000000..91774e4
+--- /dev/null
++++ b/zig/c_wrapper.h
+@@ -0,0 +1,4 @@
++#define PY_SSIZE_T_CLEAN
++
++#include "python_shim.h"
++#include "context_shim.h"
+diff --git a/zig/loop.zig b/zig/loop.zig
+index 696acf7..67b793a 100644
+--- a/zig/loop.zig
++++ b/zig/loop.zig
+@@ -44,7 +44,7 @@ pub const State = struct {
+     timers: collections.Timers = .empty,
+     pollers: pollermod.Map = .empty,
+     scratch: ?[*]u8 = null,
+-    empty_contexts: [context_pool_capacity]?*py.Object = .{null} ** context_pool_capacity,
++    empty_contexts: [context_pool_capacity]?*py.Object = @splat(null),
+     empty_contexts_len: usize = 0,
+     threadsafe_candidate: ?*py.Object = null,
+     dns_requests: ?*dns.Request = null,
