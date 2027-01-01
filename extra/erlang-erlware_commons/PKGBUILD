@@ -1,0 +1,51 @@
+# Maintainer: Felix Yan <felixonmars@archlinux.org>
+
+pkgname=erlang-erlware_commons
+pkgver=1.9.1
+pkgrel=1
+pkgdesc="Additional standard library for Erlang"
+arch=('any')
+url="https://github.com/erlware/erlware_commons"
+license=('Apache-2.0 AND MIT')
+depends=(
+  'erlang-cf'
+  'erlang-core'
+)
+makedepends=(
+  'git'
+  'rebar3'
+)
+checkdepends=(
+  'erlang-eunit'
+  'erlang-tools'
+)
+source=("git+https://github.com/erlware/erlware_commons#tag=v$pkgver")
+sha256sums=('54585802b8bc95f5ede753490c838794875b62ab153d6506a245aa9e4b9a1556')
+
+prepare() {
+  cd erlware_commons
+  # Use the packaged cf application instead of fetching it from Hex.
+  sed -i '/{cf, "~>0.3"}/d' rebar.config
+}
+
+build() {
+  cd erlware_commons
+  rebar3 compile
+}
+
+check() {
+  cd erlware_commons
+  TERM=xterm rebar3 eunit
+}
+
+package() {
+  cd erlware_commons
+  install -vDm644 -t \
+    "$pkgdir/usr/lib/erlang/lib/erlware_commons-$pkgver/ebin" \
+    _build/default/lib/erlware_commons/ebin/*.beam \
+    _build/default/lib/erlware_commons/ebin/erlware_commons.app
+  install -vDm644 -t \
+    "$pkgdir/usr/lib/erlang/lib/erlware_commons-$pkgver/include" \
+    include/ec_cmd_log.hrl
+  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" COPYING
+}
