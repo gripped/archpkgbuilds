@@ -1,0 +1,87 @@
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=font-downloader
+pkgver=10.0.0
+pkgrel=1
+pkgdesc='Install fonts from online sources'
+arch=(any)
+url='https://github.com/GustavoPeredo/Font-Downloader'
+license=(GPL-3.0-or-later)
+depends=(
+  dconf
+  glib2
+  gtk3
+  hicolor-icon-theme
+  libhandy
+  pango
+  python
+  python-gobject
+  webkit2gtk-4.1
+)
+makedepends=(
+  appstream
+  git
+  meson
+)
+conflicts=(fontdownloader)
+replaces=(fontdownloader)
+source=(
+  "git+https://github.com/GustavoPeredo/Font-Downloader.git#tag=v$pkgver"
+  font-downloader-appstreamcli.patch
+  font-downloader-no-emblem-icons.patch
+  font-downloader-fix-selected-font.patch
+  font-downloader-dbus-activatable.patch
+  font-downloader-prgname.patch
+)
+b2sums=(
+  f6e72445510e5c231384c4fc4fa3e3bb58acb310afedf7e2589021df8b51bf33a04af460024e50e049d33d9e971c8712b3f4937295e7366cfa3b2cdfcef502ee
+  4c37deb0c9ae53243bd8aba9d2f45bd2e009c36f845f721dc26bcbbacc64ab2ca6d96d4a5691b5f16f25f963c34d3d7bbbf5c1648666d6fff685760a6d53b3ee
+  f4955a4b506c51c70c1c8e97e4301b4b6fa56a4c9c7d3ad78f765a3cf0644a3cedea1f8dce6c64365b8bbae73c2faa118057e7d6703c1ca53e4656b5548fabb7
+  71b3ab552f56ca69eda91d9377f0eb9039c127f23b58202a7e0f33ceee66790c19b70ceeabbf824cd3ca34cdaa9ee78459d3d77fe324230640e4a96054e17404
+  c89793d8661484c83563a667a8f7252020738dffa8067f61a5dfe0dfe72b6c5eba66d743726af3691cf7ed395c932f6066c9d8efd450459aa88bdf9085d74cc1
+  c82a26bffb01acfac97511648257c7b5daf6e85ed1830a37021ba7a56f25546fad9818eccc3148f7237b8d427d7512def54179609821538756f03f283bbd528d
+)
+
+prepare() {
+  cd Font-Downloader
+  rm -r src/__pycache__
+
+  # Use webkit2gtk-4.1
+  git cherry-pick -n d6e68b48f4581ecbf7fe7ca444b8ec0f13adb6ed
+
+  # Use appstreamcli for metainfo validation
+  # https://github.com/GustavoPeredo/Font-Downloader/pull/130
+  git apply -3 ../font-downloader-appstreamcli.patch
+
+  # Replace emblem icons
+  # https://github.com/GustavoPeredo/Font-Downloader/pull/131
+  git apply -3 ../font-downloader-no-emblem-icons.patch
+
+  # Fix font operations when list selection is cleared
+  # https://github.com/GustavoPeredo/Font-Downloader/pull/132
+  git apply -3 ../font-downloader-fix-selected-font.patch
+
+  # Add D-Bus activation support
+  # https://github.com/GustavoPeredo/Font-Downloader/pull/133
+  git apply -3 ../font-downloader-dbus-activatable.patch
+
+  # Set prgname to application ID
+  # https://github.com/GustavoPeredo/Font-Downloader/pull/134
+  git apply -3 ../font-downloader-prgname.patch
+}
+
+build() {
+  arch-meson Font-Downloader build
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  python -m compileall -d /usr/share "$pkgdir/usr/share"
+  python -O -m compileall -d /usr/share "$pkgdir/usr/share"
+}

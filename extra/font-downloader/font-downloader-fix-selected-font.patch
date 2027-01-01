@@ -1,0 +1,75 @@
+From cb376dcd0f807790dbcb6f2329e05876f6597353 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Ball=C3=B3=20Gy=C3=B6rgy?= <ballogyor@gmail.com>
+Date: Wed, 30 Dec 2026 17:54:20 +0100
+Subject: [PATCH] Fix font operations when list selection is cleared
+
+Store the selected font data when updating the font preview and reuse it
+in download and installation operations.
+
+This prevents errors when the font list is refreshed or filtered and its
+selection is cleared, allowing download and installation operations to
+proceed correctly.
+---
+ src/window.py | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/src/window.py b/src/window.py
+index b31b7a3..dae49de 100755
+--- a/src/window.py
++++ b/src/window.py
+@@ -149,6 +149,7 @@ def __init__(self, **kwargs):
+         self.defaultPath = path.join(path.expanduser('~'), '.local/share/fonts') if self.settings.get_string('default-directory') == 'Default' else self.settings.get_string('default-directory')
+         self.jsonOfInstalledFonts = json.loads(self.settings.get_string('installed-fonts'))
+         self.CurrentSelectedFont = ''
++        self.CurrentSelectedFontData = None
+         self.CurrentText = SAMPLE_STRING
+         self.CurrentFilters = {
+             'serif': self.serif_check.get_active(),
+@@ -426,12 +427,12 @@ def installFont(self, *args, **kwargs):
+         #This function gets the selected font's link and downloads
+         #to the '.local/share/fonts' directory
+         if environ['XDG_SESSION_TYPE'].lower() == "wayland":
+-            data = self.fonts_list.get_selected_row().get_child().data
++            data = self.CurrentSelectedFontData
+             thread = threading.Thread(target=GLib.idle_add, args=(self.updateProgressBar, self.defaultPath, data['files'], False, data))
+             thread.daemon = True
+             thread.start()
+         else:
+-            data = self.fonts_list.get_selected_row().get_child().data
++            data = self.CurrentSelectedFontData
+             thread = threading.Thread(target=GLib.idle_add, args=(self.updateProgressBarX11, self.defaultPath, data['files'], False, data))
+             thread.daemon = True
+             thread.start()
+@@ -443,7 +444,7 @@ def downloadFont(self, *args, **kwargs):
+                 Gtk.FileChooserAction.SELECT_FOLDER,
+                 (Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                  Gtk.STOCK_OPEN, Gtk.ResponseType.OK))
+-        links = self.fonts_list.get_selected_row().get_child().data['files']
++        links = self.CurrentSelectedFontData['files']
+ 
+         response = dialog.run()
+ 
+@@ -538,10 +539,12 @@ def updatedTextEntry(self, *args, **kwargs):
+ 
+     def fontChanged(self, *args, **kwargs):
+         #Whenever the user does something that should change the font preview:
+-        if self.fonts_list.get_selected_row():
++        selected_row = self.fonts_list.get_selected_row()
++        if selected_row:
+             #We colect the data from the selected font
+             #The variable CurrentSelectedFont carries the font name
+-            self.CurrentSelectedFont = self.fonts_list.get_selected_row().get_child().data['family']
++            self.CurrentSelectedFontData = selected_row.get_child().data
++            self.CurrentSelectedFont = self.CurrentSelectedFontData['family']
+ 
+         self.main_install_button.set_sensitive(False)
+         self.main_download_button.set_sensitive(False)
+@@ -580,7 +583,7 @@ def fontChanged(self, *args, **kwargs):
+         #Load the html, set title and subtitle
+         self.font_preview.load_html(self.html)
+         self.headerbar2.set_title(self.CurrentSelectedFont)
+-        font_category = self.fonts_list.get_selected_row().get_child().data['category']
++        font_category = self.CurrentSelectedFontData['category']
+         self.headerbar2.set_subtitle(_('sans-serif')
+             if font_category=='sans-serif'
+             else (_('serif') if font_category=='serif' else (_('display')
