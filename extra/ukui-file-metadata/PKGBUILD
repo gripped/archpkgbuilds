@@ -1,43 +1,29 @@
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 
 pkgname=ukui-file-metadata
-pkgver=4.24.0.2
-pkgrel=2
+pkgver=4.25.1.0
+pkgrel=1
 pkgdesc="File metadata, text, and thumbnail extraction library for UKUI"
 arch=('x86_64')
-license=('GPL-3.0-or-later' 'LGPL-2.1-or-later' 'LGPL-2.1-only OR LGPL-3.0-only')
+license=('GPL-3.0-or-later' 'LGPL-2.1-or-later' 'LGPL-2.1-only OR LGPL-3.0-only' 'LGPL-3.0-or-later')
 url="https://gitee.com/openkylin/ukui-file-metadata"
-depends=('ffmpeg' 'glibc' 'leptonica' 'libgcc' 'libstdc++' 'minizip' 'poppler-qt6'
+depends=('ffmpeg' 'glibc' 'leptonica' 'libgcc' 'libstdc++' 'libzip' 'poppler-qt6'
          'qt6-base' 'qt6-imageformats' 'qt6-svg' 'shared-mime-info' 'taglib'
-         'tesseract' 'tesseract-data-chi_sim' 'uchardet' 'zlib')
+         'tesseract' 'tesseract-data-chi_sim' 'uchardet')
 makedepends=('cmake' 'git' 'ninja' 'qt6-tools')
+checkdepends=('minizip' 'zlib')
 provides=('libukui-file-metadata.so')
-source=("git+https://gitee.com/openkylin/ukui-file-metadata.git#tag=debian/$pkgver-1"
+source=("git+https://gitee.com/openkylin/ukui-file-metadata.git#tag=upstream/$pkgver"
         'ukui-file-metadata.xml')
-sha512sums=('10f9cc8c8f8c2961bc1630061d6fb9d1602420d549f16f5de2e8217f2d0ec891e52ad72d9e37a12f23e9b17ae4cf5f90976ecbf859d98515b30e24eb73bc1b9a'
+sha512sums=('a63a133d4f740a0891259e8bcedcc11da86793cd508a90289f0af5afdd802a4e2b5949d49d0460a46558cb260462e37fe1c0df9e7d4c52595cca5699622e1107'
             'cfa44c7d43f7c956016dbe62d967ddd6b7ad3ca8deedbec6ac7483afd5f51c1d776d49976aa00b418765a52ff2f3bfadb9216e8acb97c05273ec9d4bb3d28f92')
 
 prepare() {
   cd ukui-file-metadata
-  # Link the ZIP reader's zlib dependency explicitly.
-  # https://gitee.com/openkylin/ukui-file-metadata/commit/44de5b631e5ca062d3b73c6301cc3cd2faf875a4
-  git cherry-pick -n 44de5b631e5ca062d3b73c6301cc3cd2faf875a4
-  # Honor Qt 6 selection and export the matching CMake dependencies.
-  # https://gitee.com/openkylin/ukui-file-metadata/commit/cce99d1067b6b2561f07a5becf3e7f365fdc93cd
-  git cherry-pick -n cce99d1067b6b2561f07a5becf3e7f365fdc93cd
-  # Notify recent-files models when bookmark files disappear or become invalid.
-  # https://gitee.com/openkylin/ukui-file-metadata/pulls/48
-  git cherry-pick -n bce07be7c620938ad25b17f498be23b859f6ad2e
-  # Cover invalid files and deletion/recreation in the bookmark signal tests.
-  # https://gitee.com/openkylin/ukui-file-metadata/pulls/48
-  git cherry-pick -n ae6625c2546895c6780a4d2c58c112b81b87a73c
-  # Backport the Qt Test lookup fix without the accompanying ZIP backend migration.
-  # https://gitee.com/openkylin/ukui-file-metadata/commit/ec9017f1eedbc71e9d26e529f849ca1b2642529f
-  sed -i -e '/find_package(QT NAMES Qt6 Qt5 COMPONENTS Test REQUIRED)/d' \
-    -e 's/ ${REQUIRED_QT_VERSION} CONFIG/ CONFIG/' autotests/CMakeLists.txt
-  # Use Arch's flat library layout for the library, plugins, and pkg-config file.
+  # Use Arch's flat library layout for the library, plugins, pkg-config, and test.
   sed -i 's|/\${CMAKE_LIBRARY_ARCHITECTURE}||g' src/CMakeLists.txt
-  sed -i 's|/@CMAKE_LIBRARY_ARCHITECTURE@||g' src/pkgconfig/ukui-file-metadata.pc.in
+  sed -i 's|/@CMAKE_LIBRARY_ARCHITECTURE@||g' \
+    src/pkgconfig/ukui-file-metadata.pc.in tests/package-config-test.cmake.in
   # shared-mime-info now uses video/matroska as the canonical MIME name.
   sed -i '/QStringLiteral("video\/x-matroska"),/a\    QStringLiteral("video/matroska"),' \
     src/extractors/ffmpeg-extractor.cpp
@@ -67,6 +53,6 @@ package() {
   DESTDIR="$pkgdir" cmake --install build
   install -Dm644 ukui-file-metadata/mime/packages/ukui-file-metadata.xml \
     -t "$pkgdir/usr/share/mime/packages"
-  install -Dm644 ukui-file-metadata/COPYING ukui-file-metadata/debian/copyright \
+  install -Dm644 ukui-file-metadata/LICENSE \
     -t "$pkgdir/usr/share/licenses/$pkgname"
 }
