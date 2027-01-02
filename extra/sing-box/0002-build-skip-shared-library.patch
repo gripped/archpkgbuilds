@@ -1,0 +1,30 @@
+From 611bb88fa95f1e59f9760f50cca9cdcbbd53bde0 Mon Sep 17 00:00:00 2001
+From: DeepChirp <deepchirp@archlinux.org>
+Date: Fri, 1 Jan 2027 13:58:38 +0800
+Subject: [PATCH] build: skip building unused shared library on Linux
+
+Linux builds of sing-box statically link libcronet.a without purego, so
+building libcronet.so is unnecessary and triggers an extra ThinLTO link.
+---
+ cmd/build-naive/cmd_build.go | 6 ------
+ 1 file changed, 6 deletions(-)
+
+diff --git a/cmd/build-naive/cmd_build.go b/cmd/build-naive/cmd_build.go
+index 63cd921..9881f65 100644
+--- a/cmd/build-naive/cmd_build.go
++++ b/cmd/build-naive/cmd_build.go
+@@ -363,11 +363,5 @@ func buildTarget(t Target) {
+ 	} else {
+ 		log.Printf("Running: ninja -C %s cronet_static", outputDirectory)
+ 		runCommand(srcRoot, "ninja", "-C", outputDirectory, "cronet_static")
+-
+-		// For Linux glibc, also build shared library for purego mode and release distribution
+-		if t.GOOS == "linux" && t.Libc != "musl" {
+-			log.Printf("Running: ninja -C %s cronet", outputDirectory)
+-			runCommand(srcRoot, "ninja", "-C", outputDirectory, "cronet")
+-		}
+ 	}
+ }
+-- 
+2.98.0
+

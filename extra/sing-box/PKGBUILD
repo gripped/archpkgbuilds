@@ -3,7 +3,7 @@
 # Contributor: everyx <lunt.luo#gmail.com>
 
 pkgname=sing-box
-pkgver=1.14.12
+pkgver=1.14.13
 # Check the hash in `.github/CRONET_GO_VERSION`, then visit the
 # `go` branch of `SagerNet/cronet-go` to get the commit hash
 _cronet_commit_hash=e265295f7be0bc2209ec36078028667e6b9c217e
@@ -20,7 +20,7 @@ makedepends=(
     'clang'
     'git'
     'gn'
-    'go>=1.25'
+    'go>=1.26'
     'lld'
     'llvm'
     'ninja'
@@ -43,12 +43,14 @@ source=(
     "git+https://github.com/SagerNet/cronet-go.git#commit=${_cronet_commit_hash}"
     "git+https://github.com/SagerNet/naiveproxy.git#branch=cronet-go"
     "0001-build-use-the-system-toolchain.patch"
-    "0002-build-unbundle-system-simdutf.patch"
+    "0002-build-skip-shared-library.patch"
+    "0003-build-unbundle-system-simdutf.patch"
 )
-sha256sums=('ea288734cd179247ddf340053c51f67b3cab3fec9ef0cd5cc7a4ab16d81f2c12'
+sha256sums=('d41e966e1ecad40539ce64df99e86f29e93dd15c09d95b491a805750ccbb4ce6'
             'b6d2bf43947a34b22b5e67a622bb3874e52c667bb7cf936f4f05d0a85db58af7'
             'SKIP'
             '17a5482aaf167e7a32e820271588bbb24b87d588194ffe4ec7721597a292d7f9'
+            '025c0643a4327967b6a1a0d6833b34dd0e7e4add8e08c1147cd0b5b4b4f94b69'
             '45ee3bbaf2eaa31b254015b53501ce653848e64c3571cd75389cc9a1dbef2e9f')
 
 declare -gA _system_libs=(
@@ -77,7 +79,8 @@ _prepare_cronet() (
     git config submodule.naiveproxy.url "${srcdir}/naiveproxy"
     git -c protocol.file.allow=always submodule update
     patch -Np1 -i "${srcdir}/0001-build-use-the-system-toolchain.patch"
-    patch -Np1 -i "${srcdir}/0002-build-unbundle-system-simdutf.patch" -d naiveproxy
+    patch -Np1 -i "${srcdir}/0002-build-skip-shared-library.patch"
+    patch -Np1 -i "${srcdir}/0003-build-unbundle-system-simdutf.patch" -d naiveproxy
 
     # `optimize_for_size=true` is actually the `-Os` flag for clang, which does
     # not conform to the official requirement of `-O2`
@@ -91,7 +94,7 @@ _prepare_cronet() (
 
     # Create a stub module so sing-box's `go mod download` accepts the local replace
     mkdir -p "lib/${_cronet_lib}"
-    printf 'module github.com/sagernet/cronet-go/lib/%s\n\ngo 1.25\n' "${_cronet_lib}" \
+    printf 'module github.com/sagernet/cronet-go/lib/%s\n' "${_cronet_lib}" \
         > "lib/${_cronet_lib}/go.mod"
 
     cd "${srcdir}/cronet-go/naiveproxy/src"
@@ -179,6 +182,21 @@ _build_cronet() (
     go run ./cmd/build-naive --target="${_cronet_target}" package
 )
 
+_setup_go_env() {
+    # https://github.com/archlinuxcn/repo/issues/4647#issuecomment-4021533255
+    export CGO_ENABLED=1
+    export CGO_CPPFLAGS="${CPPFLAGS}"
+    export CGO_CFLAGS="${CFLAGS}"
+    export CGO_CXXFLAGS="${CXXFLAGS}"
+    export CGO_LDFLAGS="${LDFLAGS} -fuse-ld=lld"
+    export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
+    export GOPATH="${srcdir}"
+    export CC=clang
+    export CXX=clang++
+    export AR=llvm-ar
+    export NM=llvm-nm
+}
+
 prepare() {
     _prepare_cronet
 
@@ -194,25 +212,14 @@ prepare() {
 build() {
     _build_cronet
 
-    # https://github.com/archlinuxcn/repo/issues/4647#issuecomment-4021533255
-    export CGO_ENABLED=1
-    export CGO_CPPFLAGS="${CPPFLAGS}"
-    export CGO_CFLAGS="${CFLAGS}"
-    export CGO_CXXFLAGS="${CXXFLAGS}"
-    export CGO_LDFLAGS="${LDFLAGS} -fuse-ld=lld"
-    export GOFLAGS="-buildmode=pie -mod=readonly -modcacherw"
-    export GOPATH="${srcdir}"
-    export CC=clang
-    export CXX=clang++
-    export AR=llvm-ar
-    export NM=llvm-nm
+    _setup_go_env
 
     cd "${srcdir}/${pkgname}-${pkgver}"
 
     local _TAGS=$(< release/DEFAULT_BUILD_TAGS)
     local _LDFLAGS_SHARED=$(< release/LDFLAGS)
 
-    go build -v \
+    go build \
         -tags "${_TAGS}" \
         -ldflags "-compressdwarf=false -linkmode external -X github.com/sagernet/sing-box/constant.Version=${pkgver} ${_LDFLAGS_SHARED}" \
         ./cmd/sing-box
@@ -226,31 +233,38 @@ build() {
 }
 
 check() {
+    _setup_go_env
+
     cd "${srcdir}/${pkgname}-${pkgver}"
 
     local _TAGS=$(< release/DEFAULT_BUILD_TAGS)
-    readarray -t _test_pkgs < <(go list ./... | grep -v '/experimental')
+    local _LDFLAGS_SHARED=$(< release/LDFLAGS)
+    readarray -t _test_pkgs < <(go list -tags "${_TAGS}" ./... | grep -v '/experimental')
 
     # TestUnshareNamespace requires creating a network namespace,
     # but is blocked by permission restrictions
-    go test -tags "${_TAGS}" -skip "TestUnshareNamespace" "${_test_pkgs[@]}"
+    go test \
+        -tags "${_TAGS}" \
+        -ldflags "${_LDFLAGS_SHARED}" \
+        -skip "TestUnshareNamespace" \
+        "${_test_pkgs[@]}"
 }
 
 package() {
     cd "${srcdir}/${pkgname}-${pkgver}"
 
-    install -Dm644 LICENSE -t "${pkgdir}/usr/share/licenses/${pkgname}"
-    install -Dm755 "${pkgname}" -t "${pkgdir}/usr/bin"
-    install -Dm644 "release/config/config.json" -t "${pkgdir}/etc/${pkgname}"
-    install -Dm644 "release/config/sing-box.rules" -t "${pkgdir}/usr/share/polkit-1/rules.d"
-    install -Dm644 "release/config/sing-box.service" -t "${pkgdir}/usr/lib/systemd/system"
-    install -Dm644 "release/config/sing-box.sysusers" "${pkgdir}/usr/lib/sysusers.d/sing-box.conf"
-    install -Dm644 "release/config/sing-box@.service" -t "${pkgdir}/usr/lib/systemd/system"
-    install -Dm644 "release/config/sing-box-split-dns.xml" "${pkgdir}/usr/share/dbus-1/system.d/sing-box-split-dns.conf"
+    install -Dm644 LICENSE -t "${pkgdir}/usr/share/licenses/${pkgname}/"
+    install -Dm755 "${pkgname}" -t "${pkgdir}/usr/bin/"
+    install -Dm644 "release/config/config.json" -t "${pkgdir}/etc/${pkgname}/"
+    install -Dm644 "release/config/${pkgname}.rules" -t "${pkgdir}/usr/share/polkit-1/rules.d/"
+    install -Dm644 "release/config/${pkgname}.service" -t "${pkgdir}/usr/lib/systemd/system/"
+    install -Dm644 "release/config/${pkgname}.sysusers" "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
+    install -Dm644 "release/config/${pkgname}@.service" -t "${pkgdir}/usr/lib/systemd/system/"
+    install -Dm644 "release/config/${pkgname}-split-dns.xml" "${pkgdir}/usr/share/dbus-1/system.d/${pkgname}-split-dns.conf"
 
     install -Dm644 completions/bash "${pkgdir}/usr/share/bash-completion/completions/${pkgname}"
     install -Dm644 completions/fish "${pkgdir}/usr/share/fish/vendor_completions.d/${pkgname}.fish"
     install -Dm644 completions/zsh "${pkgdir}/usr/share/zsh/site-functions/_${pkgname}"
 
-    install -Dm644 schema.json -t "${pkgdir}/usr/share/${pkgname}"
+    install -Dm644 schema.json -t "${pkgdir}/usr/share/${pkgname}/"
 }
