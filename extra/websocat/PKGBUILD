@@ -3,8 +3,8 @@
 # Contributor: kpcyrd <git@rxv.cc>
 
 pkgname=websocat
-pkgver=1.14.1
-pkgrel=4
+pkgver=1.14.2
+pkgrel=1
 pkgdesc='Command-line client for web sockets, like netcat/curl/socat for ws://'
 url='https://github.com/vi/websocat/'
 arch=(x86_64)
@@ -18,15 +18,19 @@ makedepends=(
   cargo
   help2man
 )
-source=("${url}/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha512sums=('668fc221eac88b2d9cb385cdd7e06f0593b7570d0316aa096f6711d817b6886793c08ff05daeddee6d3845c62432593cb1939196cf182bc58104c5f2ed218d43')
-b2sums=('ab5219aa5fd6c82e54305e5bbe46997464af5143afd1a3dacd17434f1fd3f8685a9bf0589abebf228526cdedebd96ee787224cc5983a063821f51a57b1c6948c')
+source=(
+  "${url}/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz"
+  fix-lockfile-package-version.diff::https://github.com/vi/websocat/commit/dbeaa84544e054014a23d199de5c490c8989248a.diff
+)
+sha512sums=('4e139072faa58c5b78b9cd8e5fb1965877889de427e35234893e5d5032c1f93774fac53250e2906c222bd6e6f6d1ad87699d354a4ac850bb029b6266d4853009'
+            'dafb60256e12945a1f1ab7b587f0c4521f3a9ba2c3532ef010c33d7952a15105898e671d716963a8d7e509b691b5c403b7b891891ff90f8bdd7c376b39985970')
+b2sums=('b7a7d4a0c5d28d1c31e8d67d142e2654692917ef0d98fb00d57c284fa760dbe30b5046f018fbe2509d1e6d4ad230b7ae2852a015dccc644c396d41c8de126f14'
+        'c6afba49d5fc20930547d05b8458f9fc318b04b31768a3ea5b3ad8bd453d9eea087c010dbf4552904b423ea95d6967c87cc2ff61249dea0b2adfca2b258e3c94')
 
 prepare() {
   cd "${pkgname}-${pkgver}"
-  # support openssl 4
-  cargo update -p openssl-sys --precise 0.9.117
-  cargo update -p openssl --precise 0.10.81
+  # Match Cargo.lock's root package version so --locked fetches succeed.
+  patch -Np1 -i "${srcdir}/fix-lockfile-package-version.diff"
   cargo fetch --locked --target host-tuple
 }
 
