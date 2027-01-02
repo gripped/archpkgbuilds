@@ -1,64 +1,96 @@
-# Maintainer: Morten Linderud <foxboron@archlinux.org>
 # Maintainer: Andrew Crerar <crerar@archlinux.org>
+# Contributor: Morten Linderud <foxboron@archlinux.org>
 # Contributor: Maikel Wever <maikelwever@gmail.com>
 
 pkgname=python-pipenv
-pkgver=2026.17.4
+_name=${pkgname#python-}
+pkgver=2027.0.4
 pkgrel=1
-pkgdesc="Sacred Marriage of Pipfile, Pip, & Virtualenv."
-url="https://pipenv.pypa.io"
-arch=('any')
-license=('MIT')
-depends=('python'
-         'python-certifi'
-         'python-pip'
-         'python-virtualenv'
-         'python-virtualenv-clone')
-makedepends=('python-build'
-             'python-installer'
-             'python-setuptools'
-             'python-wheel')
-checkdepends=('git'
-              'python-beautifulsoup4'
-              'python-flaky'
-              'python-invoke'
-              'python-parse'
-              'python-pytest'
-              'python-pytest-cov'
-              'python-pytest-mock'
-              'python-pytest-timeout'
-              'python-pytest-xdist'
-              'python-pytz'
-              'python-requests'
-              'python-semver')
-optdepends=('python-argcomplete: shell completion support')
-source=("${pkgname}-${pkgver}.tar.gz::https://github.com/pypa/pipenv/archive/v${pkgver}.tar.gz")
-b2sums=('a98e5674469bfecf43a457a29d8a463e719c6e1ba94565406abe9c63b15a08f1bde73f936776d0cc95bffae06962f8f020760b2f9eec359d0939dc2d31a263bd')
+pkgdesc='Python dependency and virtual environment management tool'
+arch=(any)
+url='https://pipenv.pypa.io'
+license=(MIT)
+depends=(
+  ca-certificates
+  python
+  python-certifi
+  python-cyclonedx-python-lib
+  python-filelock
+  python-packageurl-python
+  python-pip
+  python-virtualenv
+)
+makedepends=(
+  python-build
+  python-installer
+  python-setuptools
+)
+checkdepends=(
+  git
+  python-beautifulsoup4
+  python-invoke
+  python-jsonschema
+  python-parse
+  python-pytest
+  python-pytest-cov
+  python-pytz
+  python-requests
+  python-semver
+)
+optdepends=(
+  'python-argcomplete: shell completion support'
+)
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/pypa/${_name}/archive/v${pkgver}.tar.gz")
+b2sums=('1548f171821fc41e8e18ae9d7a785ba241ac8b5b8739c4e127244ddcbcc13dc8e24ba7bc817149ad59e0225631ee82f85151b732e1074ea517d20a2b463eb75f')
+
+prepare() {
+  cd "${_name}-${pkgver}"
+
+  # Exclude upstream benchmarks, docker, examples, etc. from the package.
+  sed -i '/^\[tool.setuptools.packages.find\]/a include = [ "pipenv*" ]' pyproject.toml
+
+  # Remove Windows-specific distlib launchers
+  rm pipenv/patched/pip/_vendor/distlib/*.exe
+}
 
 build() {
-  cd "pipenv-${pkgver}"
+  cd "${_name}-${pkgver}"
+
   python -m build --wheel --no-isolation
 }
 
 check() {
-  cd "pipenv-${pkgver}"
-  pytest tests/unit --ignore tests/unit/test_utils_windows_executable.py
+  cd "${_name}-${pkgver}"
+
+  local -a _pytest_options=(
+    # Requires python-sigstore, skip for now.
+    --ignore=tests/unit/test_attest.py
+
+    # Requires a wheel fixture from the tests/pypi Git submodule.
+    --deselect=tests/unit/test_resolver_regressions.py::test_collect_hashes_direct_local_wheel
+  )
+
+  PYTHONPATH="$PWD" pytest "${_pytest_options[@]}" tests/unit
 }
 
 package() {
-  local _site_packages=$(python -c "import site; print(site.getsitepackages()[0])")
+  cd "${_name}-${pkgver}"
 
-  cd "pipenv-${pkgver}"
   python -m installer --destdir="$pkgdir" dist/*.whl
 
-  install -Dm 644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-  pushd pipenv
-  find . -name \*LICENSE\* -exec install -Dm 644 \{\} "${pkgdir}/usr/share/licenses/${pkgname}/"\{\} \;
-  popd
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICES
+  install -Dm644 -t "$pkgdir/usr/share/man/man1" pipenv/pipenv.1
 
-  # Remove vendored cacert.pem
-  # Taken from python-certifi
-  local site_packages=$(python -c "import site; print(site.getsitepackages()[0])")
-  rm "$pkgdir"/$site_packages/pipenv/patched/pip/_vendor/certifi/cacert.pem
-  ln -sf /etc/ssl/certs/ca-certificates.crt "$pkgdir"/$site_packages/pipenv/patched/pip/_vendor/certifi/cacert.pem
+  find pipenv -type f \
+    \( -iname '*LICENSE*' -o -iname '*NOTICE*' -o -iname '*COPYING*' \) \
+    -exec install -Dm644 '{}' "$pkgdir/usr/share/licenses/$pkgname/{}" \;
+
+  local _site_packages _cacert
+
+  _site_packages=$(python -c "import site; print(site.getsitepackages()[0])")
+  _cacert="$pkgdir${_site_packages}/pipenv/patched/pip/_vendor/certifi/cacert.pem"
+
+  # Use the system CA certificate bundle instead of vendored certifi data
+  rm "$_cacert"
+  ln -s /etc/ssl/certs/ca-certificates.crt "$_cacert"
 }
