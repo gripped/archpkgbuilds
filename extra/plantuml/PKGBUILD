@@ -4,7 +4,7 @@
 # Contributor : Jingbei Li <i@jingbei.li>
 
 pkgname=plantuml
-pkgver=1.2026.8
+pkgver=1.2026.9
 pkgrel=1
 pkgdesc="Component that allows to quickly write uml diagrams"
 arch=(any)
@@ -34,9 +34,15 @@ source=(
   "$pkgname.run"
   "plantuml@.service"
 )
-b2sums=('bdd6f0f08c14209d8b2a4e7680aea98c044760f621b2e8065ec58867dafc369334a6b96fc272009f97d5f7ff3db1eb46d7bb6ed1030bccca7928c6d9a4bae3f2'
+b2sums=('935296efc0b297d299294537179762ab8d913eae1d5991859fa0b4278b3ebb86977581ad0976e738a96d0f1a1cec71c5ec36f8df969e56b542ea64fcc18faec3'
         'ef64a657bf688fc103f68a5181035ad2ab6dee50f190664b62309ef2322add4648bbdffac4598c24395680e73b4d25c9105a6259cb50676818b558dfc50a2b7d'
         'c211ea5ad01038b348dda9c8bde3cfc09f869a31f1dbb7e9c410043a434912f3aea2afd7eee4ebd64505e80976693c55de31699f080bdb8d04d025a1623ca1cc')
+
+prepare() {
+  cd $pkgname
+  # JDK 25+ maps default-ignorable code points to invisible glyphs, breaking this cmap coverage test.
+  sed -i 's/^tasks.test {$/&\n\tfilter { excludeTest("net.sourceforge.plantuml.klimt.drawing.font.StringBounderEmbeddedFontTest", "testTablesMatchJava2D") }/' build.gradle.kts
+}
 
 build() {
   cd $pkgname
@@ -54,5 +60,5 @@ package() {
   install -vDm644 "$srcdir/plantuml@.service" "$pkgdir/usr/lib/systemd/system/plantuml@.service"
 
   install -vDm644 "build/libs/$pkgname-$pkgver.jar" "$pkgdir/usr/share/java/$pkgname/$pkgname.jar"
-  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" plantuml-mit/mit-license.txt
+  install -vDm644 -t "$pkgdir/usr/share/licenses/$pkgname" license-variants/plantuml-mit/mit-license.txt
 }
